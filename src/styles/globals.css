@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #0c0d11;
+  --color-charcoal: rgba(20, 20, 20, 0.7);
+  --color-emerald: #0a5c36;
+  --color-neon: #00ff41;
+  --color-neon-dim: rgba(0, 255, 65, 0.2);
+}
+
+@layer base {
+  :root {
+    --bg-obsidian: #0c0d11;
+    --text-primary: #e0e0e0;
+  }
+  
+  html, body {
+    background-color: var(--bg-obsidian);
+    color: var(--text-primary);
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    /* Geist Pixel used first for English, fallback to Tajawal for Arabic */
+    font-family: 'Geist Pixel', 'Tajawal', 'Hanken Grotesk', 'Geist', system-ui, sans-serif;
+  }
+}
+
+@utility font-pixel-square   { font-family: 'Geist Pixel', sans-serif; font-variation-settings: "ELSH" 1;  }
+@utility font-pixel-circle   { font-family: 'Geist Pixel', sans-serif; font-variation-settings: "ELSH" 20; }
+@utility font-pixel-grid     { font-family: 'Geist Pixel', sans-serif; font-variation-settings: "ELSH" 40; }
+@utility font-pixel-triangle { font-family: 'Geist Pixel', sans-serif; font-variation-settings: "ELSH" 60; }
+@utility font-pixel-line     { font-family: 'Geist Pixel', sans-serif; font-variation-settings: "ELSH" 80; }
+
+@layer utilities {
+  .glass-card {
+    @apply bg-charcoal backdrop-blur-md border border-white/5 rounded-2xl shadow-xl;
+  }
+  
+  .glass-card-hover {
+    @apply hover:border-neon-dim transition-all duration-300 ease-out;
+  }
+
+  .neon-text {
+    @apply text-neon drop-shadow-[0_0_8px_rgba(0,255,65,0.6)];
+  }
+
+  .neon-border {
+    @apply border border-neon drop-shadow-[0_0_5px_rgba(0,255,65,0.4)];
+  }
+
+  .dotted-overlay {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1.5px, transparent 1.5px);
+    background-size: 32px 32px;
+    animation: moveDots 120s linear infinite;
+    opacity: 0.5;
+    pointer-events: none;
+  }
+}
+
+@keyframes moveDots {
+  from { background-position: 0 0; }
+  to { background-position: 320px 320px; }
+}

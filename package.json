@@ -1,0 +1,39 @@
+{
+  "name": "obsidian_vault",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@studio-freight/lenis": "^1.0.42",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "clsx": "^2.1.1",
+    "cobe": "^2.0.1",
+    "framer-motion": "^12.42.2",
+    "hash-wasm": "^4.12.0",
+    "localforage": "^1.10.0",
+    "lucide-react": "^1.24.0",
+    "qrcode.react": "^4.2.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-easy-crop": "^6.2.2",
+    "tailwind-merge": "^3.6.0",
+    "three": "^0.185.1",
+    "zxcvbn": "^4.4.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.2",
+    "@tauri-apps/cli": "^2",
+    "@vitejs/plugin-react": "^4.6.0",
+    "tailwindcss": "^4.3.2",
+    "vite": "^7.0.4"
+  }
+}
