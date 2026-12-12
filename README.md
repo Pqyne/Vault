@@ -1,6 +1,14 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="Vault Logo" width="260" />
+</p>
+
 # Vault - Offline Password & Notes Manager
 
 A local-first, 100% offline desktop password and secure notes manager built with **React**, **Vite**, **Tailwind CSS**, and **Tauri (Rust)**.
+
+<p align="center">
+  <img src="docs/assets/preview.png" alt="Vault UI Preview" width="100%" />
+</p>
 
 ## Key Features
 
