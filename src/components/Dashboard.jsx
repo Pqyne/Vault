@@ -108,21 +108,9 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
 
   const handleShareQr = async (item) => {
     setQrModalItem(item);
-    setQrCodeUrl("");
     setQrCodeError("");
-    
-    if (item.protectionLevel === 'maximum') {
-      try {
-        const url = await invoke('share_password', { password: item.password });
-        setQrCodeUrl(url);
-      } catch (e) {
-        console.error(e);
-        setQrCodeError("Error: Must run inside the Tauri desktop app to use the local server sharing feature.");
-      }
-    } else {
-      // Normal offline QR logic
-      setQrCodeUrl(item.password);
-    }
+    // Offline QR logic
+    setQrCodeUrl(item.password);
   };
 
   // Auto-lock after configured minutes of inactivity
