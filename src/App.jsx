@@ -175,8 +175,18 @@ function App() {
       const userId = currentUser ? currentUser.id : 'default';
       const salt = await getOrInitializeSalt(userId);
       
-      // Check Panic Button (Hardcoded to 1234567)
-      if (password === '1234567') {
+      // Check user-configured panic password hash (disabled by default; never hardcoded)
+      const storedPanicHash = localStorage.getItem(`vault_panic_hash_${userId}`);
+      let isPanicMatch = false;
+      if (storedPanicHash) {
+        const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
+        const candidateHash = Array.from(new Uint8Array(hashBuffer))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        isPanicMatch = candidateHash === storedPanicHash;
+      }
+
+      if (isPanicMatch) {
         // PANIC TRIGGERED! Load the Fake Vault (Plausible Deniability)
         setIsPanicMode(true);
         const panicKey = await deriveMasterKey(password, salt);
@@ -191,14 +201,8 @@ function App() {
             setVaultItems([]);
           }
         } else {
-          // Initialize Fake Vault with believable dummy data
-          const fakeItems = [
-            { id: Date.now() + 1, title: 'Netflix', username: 'ali.movies@gmail.com', password: 'NetflixPassword2024!', category: 'Personal', protectionLevel: 'normal', strength: 'strong' },
-            { id: Date.now() + 2, title: 'Gmail', username: 'mohammed.work99@gmail.com', password: 'P@ssw0rd!99', category: 'Work', protectionLevel: 'maximum', strength: 'strong' },
-            { id: Date.now() + 3, title: 'Facebook', username: 'omar_social@yahoo.com', password: 'fb_omar_1990', category: 'Social', protectionLevel: 'normal', strength: 'medium' },
-            { id: Date.now() + 4, title: 'Paypal', username: 'khaled.finance@gmail.com', password: 'Paypal#Secure$99', category: 'Finance', protectionLevel: 'maximum', strength: 'strong' },
-            { id: Date.now() + 5, title: 'Instagram', username: 'ali_insta', password: 'Insta_ali_1990', category: 'Social', protectionLevel: 'normal', strength: 'medium' },
-          ];
+          // Initialize empty decoy vault
+          const fakeItems = [];
           setVaultItems(fakeItems);
           const newPayload = await encryptVault(fakeItems, panicKey);
           await saveEncryptedVault(newPayload, true, userId);
