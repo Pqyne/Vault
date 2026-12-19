@@ -4,7 +4,9 @@ import LandingPage from './components/LandingPage';
 import UserSelectionScreen from './components/UserSelectionScreen';
 import LockScreen from './components/LockScreen';
 import Dashboard from './components/Dashboard';
-import { hasExistingVault, getOrInitializeSalt, loadEncryptedVault, saveEncryptedVault } from './storage/VaultStore';
+import { hasExistingVault, getOrInitializeSalt, getOrInitializePanicSalt, loadEncryptedVault, saveEncryptedVault, removeUserVaultData } from './storage/VaultStore';
+import { verifyPanicPassword, deletePanicUser, resetCooldown, cancelActiveShares, createDefaultFakeItems } from './services/PanicAuthService';
+import { clearPendingClipboard } from './utils/clipboard';
 import { deriveMasterKey, decryptVault, encryptVault } from './crypto/CryptoEngine';
 import { useLanguage } from './LanguageContext';
 import Lenis from '@studio-freight/lenis';
@@ -18,6 +20,8 @@ function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState('general');
   const [vaultItems, setVaultItems] = useState([]);
+  const [vaultFolders, setVaultFolders] = useState([]);
+  const [vaultFolderIcons, setVaultFolderIcons] = useState({});
   const [isPanicMode, setIsPanicMode] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [autoLockMinutes, setAutoLockMinutes] = useState(() => {
@@ -170,37 +174,51 @@ function App() {
     setAppState('users');
   };
 
+  const parseDecryptedVault = (decrypted) => {
+    if (Array.isArray(decrypted)) {
+      return { items: decrypted, customFolders: [], folderIcons: {} };
+    }
+    return {
+      items: decrypted?.items || [],
+      customFolders: decrypted?.customFolders || [],
+      folderIcons: decrypted?.folderIcons || {},
+    };
+  };
+
   const handleUnlock = async (password) => {
     try {
       const userId = currentUser ? currentUser.id : 'default';
       const salt = await getOrInitializeSalt(userId);
       
-      // Check Panic Button (Hardcoded to 1234567)
-      if (password === '1234567') {
+      // Check Panic Mode against encrypted Tauri backend hash
+      const isPanic = await verifyPanicPassword(userId, password);
+      if (isPanic) {
         // PANIC TRIGGERED! Load the Fake Vault (Plausible Deniability)
         setIsPanicMode(true);
-        const panicKey = await deriveMasterKey(password, salt);
+        const panicSalt = await getOrInitializePanicSalt(userId);
+        const panicKey = await deriveMasterKey(password, panicSalt);
         setCryptoKey(panicKey);
         
         const payload = await loadEncryptedVault(true, userId);
         if (payload) {
           try {
-            const decryptedItems = await decryptVault(payload.ciphertext, payload.iv, panicKey);
-            setVaultItems(decryptedItems);
+            const decrypted = await decryptVault(payload.ciphertext, payload.iv, panicKey);
+            const parsed = parseDecryptedVault(decrypted);
+            setVaultItems(parsed.items);
+            setVaultFolders(parsed.customFolders);
+            setVaultFolderIcons(parsed.folderIcons);
           } catch (e) {
             setVaultItems([]);
+            setVaultFolders([]);
+            setVaultFolderIcons({});
           }
         } else {
           // Initialize Fake Vault with believable dummy data
-          const fakeItems = [
-            { id: Date.now() + 1, title: 'Netflix', username: 'ali.movies@gmail.com', password: 'NetflixPassword2024!', category: 'Personal', protectionLevel: 'normal', strength: 'strong' },
-            { id: Date.now() + 2, title: 'Gmail', username: 'mohammed.work99@gmail.com', password: 'P@ssw0rd!99', category: 'Work', protectionLevel: 'maximum', strength: 'strong' },
-            { id: Date.now() + 3, title: 'Facebook', username: 'omar_social@yahoo.com', password: 'fb_omar_1990', category: 'Social', protectionLevel: 'normal', strength: 'medium' },
-            { id: Date.now() + 4, title: 'Paypal', username: 'khaled.finance@gmail.com', password: 'Paypal#Secure$99', category: 'Finance', protectionLevel: 'maximum', strength: 'strong' },
-            { id: Date.now() + 5, title: 'Instagram', username: 'ali_insta', password: 'Insta_ali_1990', category: 'Social', protectionLevel: 'normal', strength: 'medium' },
-          ];
+          const fakeItems = createDefaultFakeItems();
           setVaultItems(fakeItems);
-          const newPayload = await encryptVault(fakeItems, panicKey);
+          setVaultFolders([]);
+          setVaultFolderIcons({});
+          const newPayload = await encryptVault({ version: 2, items: fakeItems, customFolders: [], folderIcons: {} }, panicKey);
           await saveEncryptedVault(newPayload, true, userId);
         }
         setAppState('dashboard');
@@ -214,14 +232,37 @@ function App() {
       if (hasVault) {
         // Load and decrypt normal vault
         const payload = await loadEncryptedVault(false, userId);
-        const decryptedItems = await decryptVault(payload.ciphertext, payload.iv, key);
-        setVaultItems(decryptedItems);
+        const decrypted = await decryptVault(payload.ciphertext, payload.iv, key);
+        const parsed = parseDecryptedVault(decrypted);
+
+        // One-time migration of legacy unencrypted localStorage folders into encrypted vault
+        const legacyFoldersRaw = localStorage.getItem('vault_custom_folders');
+        const legacyIconsRaw = localStorage.getItem('vault_folder_icons');
+        if (legacyFoldersRaw && parsed.customFolders.length === 0) {
+          try {
+            const legacyFolders = JSON.parse(legacyFoldersRaw);
+            const legacyIcons = legacyIconsRaw ? JSON.parse(legacyIconsRaw) : {};
+            if (Array.isArray(legacyFolders) && legacyFolders.length > 0) {
+              parsed.customFolders = legacyFolders;
+              parsed.folderIcons = legacyIcons;
+              const migratedPayload = await encryptVault({ version: 2, ...parsed }, key);
+              await saveEncryptedVault(migratedPayload, false, userId);
+            }
+          } catch {}
+          localStorage.removeItem('vault_custom_folders');
+          localStorage.removeItem('vault_folder_icons');
+        }
+
+        setVaultItems(parsed.items);
+        setVaultFolders(parsed.customFolders);
+        setVaultFolderIcons(parsed.folderIcons);
       } else {
         // Initialize empty vault
         setVaultItems([]);
-        const newPayload = await encryptVault([], key);
+        setVaultFolders([]);
+        setVaultFolderIcons({});
+        const newPayload = await encryptVault({ version: 2, items: [], customFolders: [], folderIcons: {} }, key);
         await saveEncryptedVault(newPayload, false, userId);
-        setVaultItems([]);
         setHasVault(true);
       }
       
@@ -233,15 +274,15 @@ function App() {
     }
   };
 
-  const handleVerifyPassword = async (userId, password) => {
+  const handleVerifyPassword = async (userId, password, options = {}) => {
     try {
       const hasVaultForUser = await hasExistingVault(userId);
-      if (!hasVaultForUser) return true; // No vault created yet, safe to delete
+      if (!hasVaultForUser) return Boolean(options.allowEmptyVault);
 
       const salt = await getOrInitializeSalt(userId);
       const key = await deriveMasterKey(password, salt);
       const payload = await loadEncryptedVault(false, userId);
-      if (!payload) return true;
+      if (!payload) return Boolean(options.allowEmptyVault);
       
       await decryptVault(payload.ciphertext, payload.iv, key);
       return true; // Successfully decrypted
@@ -250,32 +291,49 @@ function App() {
     }
   };
 
+  const handleReinitializeDecoyVault = async (userId, newPanicPassword) => {
+    const panicSalt = await getOrInitializePanicSalt(userId);
+    const panicKey = await deriveMasterKey(newPanicPassword, panicSalt);
+    const fakeItems = createDefaultFakeItems();
+    const newPayload = await encryptVault({ version: 2, items: fakeItems, customFolders: [], folderIcons: {} }, panicKey);
+    await saveEncryptedVault(newPayload, true, userId);
+  };
+
   const handleLock = () => {
+    setIsSettingsOpen(false);
+    setIsPanicMode(false);
     setCryptoKey(null);
     setVaultItems([]);
+    setVaultFolders([]);
+    setVaultFolderIcons({});
+    clearPendingClipboard();
+    cancelActiveShares();
     setAppState('users');
   };
 
   const handleResetVault = async () => {
-    await import('./storage/VaultStore').then(m => m.clearVault());
+    const userId = currentUser ? currentUser.id : 'default';
+    await deletePanicUser(userId);
+    await resetCooldown(userId);
+    await removeUserVaultData(userId);
     setHasVault(false);
     setVaultItems([]);
+    setVaultFolders([]);
+    setVaultFolderIcons({});
     setCryptoKey(null);
+    setIsPanicMode(false);
   };
 
-  const handleDevBypass = async () => {
-    const salt = await getOrInitializeSalt();
-    const key = await deriveMasterKey('dev-bypass', salt);
-    setCryptoKey(key);
-    setVaultItems([]);
-    setAppState('dashboard');
-  };
-
-  const saveItems = async (newItems) => {
+  const saveItems = async (newItems, newFolders = vaultFolders, newFolderIcons = vaultFolderIcons) => {
     setVaultItems(newItems);
+    setVaultFolders(newFolders);
+    setVaultFolderIcons(newFolderIcons);
     if (cryptoKey) {
       const userId = currentUser ? currentUser.id : 'default';
-      const payload = await encryptVault(newItems, cryptoKey);
+      const payload = await encryptVault(
+        { version: 2, items: newItems, customFolders: newFolders, folderIcons: newFolderIcons },
+        cryptoKey
+      );
       await saveEncryptedVault(payload, isPanicMode, userId);
     }
   };
@@ -333,11 +391,10 @@ function App() {
           user={currentUser} 
           isNewVault={!hasVault} 
           onReset={handleResetVault}
-          onBypass={handleDevBypass}
           onBack={handleBackToUsers}
         />
       )}
-      {appState === 'dashboard' && <Dashboard onLock={handleLock} initialItems={vaultItems} onSaveItems={saveItems} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={setAutoLockMinutes} />}
+      {appState === 'dashboard' && <Dashboard onLock={handleLock} initialItems={vaultItems} initialFolders={vaultFolders} initialFolderIcons={vaultFolderIcons} onSaveItems={saveItems} onOpenSettings={(tab) => { setSettingsTab(tab); setIsSettingsOpen(true); }} />}
       
       <SettingsModal 
         isOpen={isSettingsOpen} 
@@ -348,6 +405,10 @@ function App() {
         isLoggedIn={appState === 'dashboard'}
         isFullscreen={isFullscreen}
         setIsFullscreen={setIsFullscreen}
+        currentUser={currentUser}
+        isPanicMode={isPanicMode}
+        onVerifyMasterPassword={handleVerifyPassword}
+        onReinitializeDecoyVault={handleReinitializeDecoyVault}
       />
 
       <AnimatePresence>

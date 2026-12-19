@@ -37,24 +37,36 @@ export async function hashPasswordRaw(password, salt) {
 
 /**
  * Derive an AES-GCM key from a master password using Argon2id
+ * Passes raw binary bytes directly into WebCrypto without intermediate JS strings.
  */
 export async function deriveMasterKey(password, salt) {
-  const base64Hash = await hashPasswordRaw(password, salt);
-  const keyHashBytes = base64ToBuffer(base64Hash);
+  const passwordBytes = new TextEncoder().encode(password);
+  let keyHashBytes = null;
+  try {
+    keyHashBytes = await argon2id({
+      password: passwordBytes,
+      salt: salt,
+      parallelism: 1,
+      iterations: 3,
+      memorySize: 65536,
+      hashLength: 32,
+      outputType: 'binary'
+    });
 
-  // Import the raw 32-byte hash as an AES-GCM Web Crypto Key
-  const key = await window.crypto.subtle.importKey(
-    'raw',
-    keyHashBytes,
-    'AES-GCM',
-    false, // not extractable for security
-    ['encrypt', 'decrypt']
-  );
-  
-  // Sweep derived hash from RAM by wrapping the ArrayBuffer
-  const sweepView = new Uint8Array(keyHashBytes);
-  sweepView.fill(0);
-  return key;
+    const key = await window.crypto.subtle.importKey(
+      'raw',
+      keyHashBytes,
+      'AES-GCM',
+      false, // not extractable for security
+      ['encrypt', 'decrypt']
+    );
+    return key;
+  } finally {
+    passwordBytes.fill(0);
+    if (keyHashBytes) {
+      keyHashBytes.fill(0);
+    }
+  }
 }
 
 /**

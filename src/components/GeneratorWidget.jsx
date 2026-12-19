@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { RefreshCw, Copy, Check, X } from 'lucide-react';
 import zxcvbn from 'zxcvbn';
 import { motion } from 'framer-motion';
+import { generateSecurePassword } from '../utils/secureRandom';
+import { secureCopy } from '../utils/clipboard';
 
 export default function GeneratorWidget({ onSelect, onClose }) {
   const [length, setLength] = useState(16);
@@ -33,13 +35,7 @@ export default function GeneratorWidget({ onSelect, onClose }) {
       return;
     }
 
-    let result = '';
-    const array = new Uint32Array(length);
-    window.crypto.getRandomValues(array);
-    for (let i = 0; i < length; i++) {
-      result += allowed[array[i] % allowed.length];
-    }
-    setPassword(result);
+    setPassword(generateSecurePassword(length, allowed));
   };
 
   useEffect(() => {
@@ -50,7 +46,7 @@ export default function GeneratorWidget({ onSelect, onClose }) {
   const strengthColors = ['bg-red-500', 'bg-orange-500', 'bg-yellow-500', 'bg-green-400', 'bg-[var(--color-neon)]'];
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(password);
+    secureCopy(password);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

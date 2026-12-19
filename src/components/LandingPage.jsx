@@ -5,6 +5,7 @@ import { useLanguage } from '../LanguageContext';
 import GlobeBackground from './GlobeBackground';
 import zxcvbn from 'zxcvbn';
 import { deriveMasterKey, decryptVault } from '../crypto/CryptoEngine';
+import { importUserVaultBundle, decodeBase64ToBytes } from '../storage/VaultStore';
 
 export const ShaderBackground = () => {
   const canvasRef = useRef(null);
@@ -100,14 +101,14 @@ export default function LandingPage({ onStart, onOpenSettings }) {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const data = JSON.parse(event.target.result);
-        if (data.vault_backup && Array.isArray(data.users) && data.vaults) {
+        if (data.vault_backup && Array.isArray(data.users) && data.vaults && typeof data.vaults === 'object') {
+          for (const [userId, bundle] of Object.entries(data.vaults)) {
+            await importUserVaultBundle(userId, bundle);
+          }
           localStorage.setItem('vault_users', JSON.stringify(data.users));
-          Object.entries(data.vaults).forEach(([userId, vaultStr]) => {
-            localStorage.setItem(`vault_data_${userId}`, vaultStr);
-          });
           alert(t('restore_success'));
           onStart();
         } else {
@@ -581,16 +582,22 @@ function BackupValidator({ language }) {
       const userObj = users.find(u => u.id === selectedUser);
       if (!userObj) throw new Error("Profile not found");
 
-      const key = await deriveMasterKey(password, userObj.salt);
+      const bundle = backupData.vaults?.[selectedUser];
+      const saltStr = bundle?.salt || userObj.salt;
+      if (!bundle?.vault?.ciphertext || !bundle?.vault?.iv || !saltStr) {
+        throw new Error("Invalid backup bundle");
+      }
 
-      const encryptedVault = backupData.vaults[selectedUser];
-      const items = await decryptVault(encryptedVault, key);
+      const saltBytes = typeof saltStr === 'string' ? decodeBase64ToBytes(saltStr) : new Uint8Array(saltStr);
+      const key = await deriveMasterKey(password, saltBytes);
+      const decrypted = await decryptVault(bundle.vault.ciphertext, bundle.vault.iv, key);
+      const items = Array.isArray(decrypted) ? decrypted : (decrypted.items || []);
 
       const categories = Array.from(new Set(items.map(i => i.category))).filter(Boolean);
       
       setResult({
         success: true,
-        profileName: userObj.username,
+        profileName: userObj.name || userObj.username || selectedUser,
         itemCount: items.length,
         foldersCount: categories.length,
         exportDate: backupData.export_date
@@ -642,7 +649,7 @@ function BackupValidator({ language }) {
                       className="w-full bg-[#0a0a0a] border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
                     >
                       {users.map(u => (
-                        <option key={u.id} value={u.id}>{u.username}</option>
+                        <option key={u.id} value={u.id}>{u.name || u.username}</option>
                       ))}
                     </select>
                   </div>

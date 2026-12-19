@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, ShieldAlert, Loader2, AlertTriangle, Trash2, X, ArrowLeft } from 'lucide-react';
 import { useLanguage } from '../LanguageContext';
+import zxcvbn from 'zxcvbn';
+import {
+  isDesktopBackendAvailable,
+  getCooldownStatus,
+  recordCooldownFailure,
+  resetCooldown,
+} from '../services/PanicAuthService';
 
 export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user }) {
   const { t, language } = useLanguage();
@@ -13,27 +20,27 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutRemaining, setLockoutRemaining] = useState(0);
 
-  const getCooldownDuration = (attempts) => {
-    if (attempts <= 3) return 0;
-    if (attempts === 4) return 30; // 30 seconds
-    if (attempts === 5) return 120; // 2 minutes
-    if (attempts === 6) return 900; // 15 minutes
-    return 3600; // 1 hour
-  };
+  const minPasswordLength = isNewVault ? 10 : 4;
+  const newVaultStrength = isNewVault && password ? zxcvbn(password).score : 0;
 
   useEffect(() => {
+    let active = true;
     const userId = user ? user.id : 'default';
-    const attempts = parseInt(localStorage.getItem(`vault_failed_attempts_${userId}`) || '0', 10);
-    const lockoutUntil = parseInt(localStorage.getItem(`vault_lockout_until_${userId}`) || '0', 10);
-    
-    setFailedAttempts(attempts);
-
-    const now = Date.now();
-    if (lockoutUntil > now) {
-      setLockoutRemaining(Math.ceil((lockoutUntil - now) / 1000));
+    if (isDesktopBackendAvailable()) {
+      getCooldownStatus(userId)
+        .then((res) => {
+          if (!active) return;
+          setFailedAttempts(res.failedAttempts);
+          setLockoutRemaining(res.remainingSeconds);
+        })
+        .catch(() => {});
     } else {
+      setFailedAttempts(0);
       setLockoutRemaining(0);
     }
+    return () => {
+      active = false;
+    };
   }, [user]);
 
   useEffect(() => {
@@ -54,7 +61,7 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (lockoutRemaining > 0 || password.length < 4) {
+    if (lockoutRemaining > 0 || password.length < minPasswordLength) {
       triggerError();
       return;
     }
@@ -64,32 +71,44 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
       const success = await onUnlock(password);
       if (!success) {
         setIsLoading(false);
-        handleFailedAttempt();
+        await handleFailedAttempt();
       } else {
-        handleSuccessUnlock();
+        await handleSuccessUnlock();
       }
     }, 50);
   };
 
-  const handleFailedAttempt = () => {
+  const handleFailedAttempt = async () => {
     const userId = user ? user.id : 'default';
+    if (isDesktopBackendAvailable()) {
+      try {
+        const res = await recordCooldownFailure(userId);
+        if (res) {
+          setFailedAttempts(res.failedAttempts);
+          setLockoutRemaining(res.remainingSeconds);
+          triggerError();
+          return;
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
     const newAttempts = failedAttempts + 1;
     setFailedAttempts(newAttempts);
-    localStorage.setItem(`vault_failed_attempts_${userId}`, newAttempts.toString());
-
-    const duration = getCooldownDuration(newAttempts);
-    if (duration > 0) {
-      const lockoutUntil = Date.now() + (duration * 1000);
-      localStorage.setItem(`vault_lockout_until_${userId}`, lockoutUntil.toString());
-      setLockoutRemaining(duration);
-    }
+    const fallbackDuration = newAttempts <= 3 ? 0 : newAttempts === 4 ? 30 : newAttempts === 5 ? 120 : newAttempts === 6 ? 900 : 3600;
+    if (fallbackDuration > 0) setLockoutRemaining(fallbackDuration);
     triggerError();
   };
 
-  const handleSuccessUnlock = () => {
+  const handleSuccessUnlock = async () => {
     const userId = user ? user.id : 'default';
-    localStorage.removeItem(`vault_failed_attempts_${userId}`);
-    localStorage.removeItem(`vault_lockout_until_${userId}`);
+    if (isDesktopBackendAvailable()) {
+      try {
+        await resetCooldown(userId);
+      } catch (e) {
+        console.error(e);
+      }
+    }
     setFailedAttempts(0);
     setLockoutRemaining(0);
   };
@@ -160,6 +179,27 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
             />
           </div>
 
+          {isNewVault && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs text-gray-400">
+                <span>{language === 'ar' ? 'الحد الأدنى 10 أحرف' : 'Minimum 10 characters'}</span>
+                {password.length > 0 && (
+                  <span className={newVaultStrength >= 3 ? 'text-[var(--color-neon)] font-bold' : newVaultStrength >= 2 ? 'text-yellow-400 font-bold' : 'text-red-400 font-bold'}>
+                    {newVaultStrength >= 3 ? (language === 'ar' ? 'قوية' : 'Strong') : newVaultStrength >= 2 ? (language === 'ar' ? 'متوسطة' : 'Fair') : (language === 'ar' ? 'ضعيفة' : 'Weak')}
+                  </span>
+                )}
+              </div>
+              {password.length > 0 && (
+                <div className="w-full h-1.5 bg-black/50 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${newVaultStrength >= 3 ? 'bg-[var(--color-neon)]' : newVaultStrength >= 2 ? 'bg-yellow-500' : 'bg-red-500'}`}
+                    style={{ width: `${(newVaultStrength + 1) * 20}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           {lockoutRemaining > 0 ? (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
@@ -196,7 +236,7 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             type="submit"
-            disabled={isLoading || lockoutRemaining > 0 || password.length < 4}
+            disabled={isLoading || lockoutRemaining > 0 || password.length < minPasswordLength}
             className="w-full mt-2 py-4 rounded-xl bg-[var(--color-emerald)] hover:bg-[var(--color-neon)] text-white hover:text-black font-bold text-lg transition-colors duration-300 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {isLoading ? (

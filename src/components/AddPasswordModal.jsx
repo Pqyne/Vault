@@ -5,8 +5,17 @@ import GeneratorWidget from './GeneratorWidget';
 import CustomSelect from './CustomSelect';
 import zxcvbn from 'zxcvbn';
 import { useLanguage } from '../LanguageContext';
+import { generateSecurePassword } from '../utils/secureRandom';
 
-export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }) {
+export default function AddPasswordModal({
+  isOpen,
+  onClose,
+  onSave,
+  itemToEdit,
+  customFolders = [],
+  folderIcons = {},
+  onCreateCustomFolder,
+}) {
   const { t, language } = useLanguage();
   const [title, setTitle] = useState('');
   const [itemType, setItemType] = useState('password');
@@ -24,13 +33,12 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
   const [selectedIcon, setSelectedIcon] = useState('Folder');
 
   const getSelectOptions = () => {
-    const customList = JSON.parse(localStorage.getItem('vault_custom_folders') || '[]');
     return [
       { value: 'Personal', label: t('cat_personal') },
       { value: 'Work', label: t('cat_work') },
       { value: 'Finance', label: t('cat_finance') },
       { value: 'Social', label: t('cat_social') },
-      ...customList.map(folder => ({ value: folder, label: folder })),
+      ...customFolders.map(folder => ({ value: folder, label: folder })),
       { value: 'Custom', label: language === 'ar' ? 'مجلد مخصص جديد...' : 'Create New Folder...' }
     ];
   };
@@ -52,19 +60,18 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
         setUsername('');
       } else {
         setUsername(itemToEdit.username || '');
-        setPassword('********'); // Fake password for UI
+        setPassword('');
         setNoteContent('');
       }
       
       const defaultCats = ['Personal', 'Work', 'Finance', 'Social'];
-      if (defaultCats.includes(itemToEdit.category)) {
+      if (defaultCats.includes(itemToEdit.category) || customFolders.includes(itemToEdit.category)) {
         setCategory(itemToEdit.category || 'Personal');
         setCustomCategory('');
       } else {
         setCategory('Custom');
         setCustomCategory(itemToEdit.category || '');
-        const iconsMap = JSON.parse(localStorage.getItem('vault_folder_icons') || '{}');
-        setSelectedIcon(iconsMap[itemToEdit.category] || 'Folder');
+        setSelectedIcon(folderIcons[itemToEdit.category] || 'Folder');
       }
       
       setProtectionLevel(itemToEdit.protectionLevel || 'normal');
@@ -90,14 +97,7 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
       setPasswordHistory(prev => [...prev, password]);
     }
     const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()_+~`|}{[]:;?><,./-=";
-    let newPassword = "";
-    // Using Web Crypto for better randomness instead of Math.random
-    const randomArray = new Uint32Array(24);
-    window.crypto.getRandomValues(randomArray);
-    for (let i = 0, n = charset.length; i < 24; ++i) {
-      newPassword += charset.charAt(randomArray[i] % n);
-    }
-    setPassword(newPassword);
+    setPassword(generateSecurePassword(24, charset));
   };
 
   const undoPassword = () => {
@@ -121,8 +121,16 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
     let finalStrength = 'weak';
 
     if (itemToEdit) {
-      finalPassword = itemType === 'note' ? noteContent : itemToEdit.password;
-      finalStrength = itemToEdit.strength;
+      if (itemType === 'note') {
+        finalPassword = noteContent;
+      } else if (password.trim().length > 0) {
+        finalPassword = password;
+        const strengthScore = zxcvbn(password).score;
+        finalStrength = strengthScore >= 3 ? 'strong' : strengthScore >= 2 ? 'medium' : 'weak';
+      } else {
+        finalPassword = itemToEdit.password;
+        finalStrength = itemToEdit.strength;
+      }
     } else if (itemType === 'password') {
       const strengthScore = zxcvbn(password).score;
       finalStrength = strengthScore >= 3 ? 'strong' : strengthScore >= 2 ? 'medium' : 'weak';
@@ -131,15 +139,8 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
     let finalCategory = category;
     if (category === 'Custom') {
       finalCategory = customCategory.trim() || 'Custom';
-      
-      const currentIcons = JSON.parse(localStorage.getItem('vault_folder_icons') || '{}');
-      currentIcons[finalCategory] = selectedIcon;
-      localStorage.setItem('vault_folder_icons', JSON.stringify(currentIcons));
-
-      const customList = JSON.parse(localStorage.getItem('vault_custom_folders') || '[]');
-      if (!customList.includes(finalCategory)) {
-        customList.push(finalCategory);
-        localStorage.setItem('vault_custom_folders', JSON.stringify(customList));
+      if (onCreateCustomFolder) {
+        onCreateCustomFolder(finalCategory, selectedIcon);
       }
     }
 
@@ -214,7 +215,7 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-2xl font-bold text-white flex items-center gap-2">
                 <Shield className="text-[var(--color-neon)]" />
-                New Item
+                {itemToEdit ? t('edit_item') : t('newItem')}
               </h2>
               <button onClick={onClose} className="text-gray-400 hover:text-white transition-colors">
                 <X className="w-6 h-6" />
@@ -306,26 +307,23 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
                     <div className="flex gap-2">
                       <div className="relative flex-1">
                         <input 
-                          type={itemToEdit ? "password" : (showPassword ? "text" : "password")} required
+                          type={showPassword ? "text" : "password"} required={!itemToEdit}
                           value={password} onChange={(e) => setPassword(e.target.value)}
-                          disabled={!!itemToEdit}
-                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[var(--color-neon)] transition-colors font-mono pr-24 disabled:opacity-30 disabled:cursor-not-allowed"
-                          placeholder="••••••••"
+                          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[var(--color-neon)] transition-colors font-mono pr-12"
+                          placeholder={itemToEdit ? (language === 'ar' ? 'اتركه فارغاً للإبقاء على الحالية' : 'Leave empty to keep current') : "••••••••"}
                         />
-                        {!itemToEdit && (
-                          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
-                            <button 
-                              type="button"
-                              onClick={() => setShowPassword(!showPassword)}
-                              className="text-gray-400 hover:text-white transition-colors"
-                              title="Toggle Visibility"
-                            >
-                              {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                            </button>
-                          </div>
-                        )}
+                        <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-2">
+                          <button 
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="text-gray-400 hover:text-white transition-colors"
+                            title="Toggle Visibility"
+                          >
+                            {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                          </button>
+                        </div>
                       </div>
-                      {!itemToEdit && passwordHistory.length > 0 && (
+                      {passwordHistory.length > 0 && (
                         <button 
                           type="button"
                           onClick={undoPassword}
@@ -335,15 +333,13 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
                           <RotateCcw className="w-5 h-5" />
                         </button>
                       )}
-                      {!itemToEdit && (
-                        <button 
-                          type="button"
-                          onClick={() => setShowGenerator(!showGenerator)}
-                          className={`p-3 rounded-xl border transition-colors flex items-center justify-center shrink-0 ${showGenerator ? 'bg-[var(--color-neon)] border-[var(--color-neon)] text-black' : 'bg-white/5 border-white/10 text-gray-400 hover:text-white hover:border-[var(--color-neon)]'}`}
-                        >
-                          <Wand2 className="w-5 h-5" />
-                        </button>
-                      )}
+                      <button 
+                        type="button"
+                        onClick={() => setShowGenerator(!showGenerator)}
+                        className={`p-3 rounded-xl border transition-colors flex items-center justify-center shrink-0 ${showGenerator ? 'bg-[var(--color-neon)] border-[var(--color-neon)] text-black' : 'bg-white/5 border-white/10 text-gray-400 hover:text-white hover:border-[var(--color-neon)]'}`}
+                      >
+                        <Wand2 className="w-5 h-5" />
+                      </button>
                     </div>
                   </div>
                 </>
@@ -355,8 +351,7 @@ export default function AddPasswordModal({ isOpen, onClose, onSave, itemToEdit }
                   <textarea 
                     required
                     value={noteContent} onChange={(e) => setNoteContent(e.target.value)}
-                    disabled={!!itemToEdit}
-                    className="w-full h-32 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[var(--color-neon)] transition-colors resize-none disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="w-full h-32 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white outline-none focus:border-[var(--color-neon)] transition-colors resize-none"
                     placeholder="Enter your private notes or seed phrases here..."
                   />
                 </div>

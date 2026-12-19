@@ -26,4 +26,10 @@ tiny_http = "0.12"
 local-ip-address = "0.6.1"
 uuid = { version = "1.8", features = ["v4"] }
 lazy_static = "1.4"
+argon2 = "0.5"
+aes-gcm = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
+keyring = { version = "3", features = ["windows-native"] }
+zeroize = { version = "1.8", features = ["derive"] }
+base64 = "0.22"
 

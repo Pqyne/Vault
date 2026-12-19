@@ -4,15 +4,21 @@ import { Plus, X, Upload, Check, ArrowLeft, Trash2, AlertTriangle, Pencil, Loade
 import { useLanguage } from '../LanguageContext';
 import Cropper from 'react-easy-crop';
 import getCroppedImg from '../utils/cropImage';
+import { deletePanicUser } from '../services/PanicAuthService';
+import { removeUserVaultData } from '../storage/VaultStore';
 
-// ... (predefinedAvatars remains same, skipping definition to show what changes)
+const makeOfflineAvatar = (bg, accent, label) =>
+  `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" rx="60" fill="${bg}"/><circle cx="60" cy="46" r="22" fill="${accent}" fill-opacity="0.22" stroke="${accent}" stroke-width="3"/><path d="M24 102c6-20 22-30 36-30s30 10 36 30" fill="none" stroke="${accent}" stroke-width="4" stroke-linecap="round"/><text x="60" y="53" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="bold" fill="#ffffff">${label}</text></svg>`
+  )}`;
+
 const predefinedAvatars = [
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Admin&backgroundColor=131313',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix&backgroundColor=131313',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka&backgroundColor=131313',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Jude&backgroundColor=131313',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Mia&backgroundColor=131313',
-  'https://api.dicebear.com/7.x/avataaars/svg?seed=Leo&backgroundColor=131313',
+  makeOfflineAvatar('#101815', '#00ff41', 'A'),
+  makeOfflineAvatar('#0f172a', '#10b981', 'F'),
+  makeOfflineAvatar('#161224', '#22d3ee', 'N'),
+  makeOfflineAvatar('#1f1318', '#f43f5e', 'J'),
+  makeOfflineAvatar('#1c1917', '#eab308', 'M'),
+  makeOfflineAvatar('#111827', '#a855f7', 'L'),
 ];
 
 export default function UserSelectionScreen({ onSelectUser, onBack, onVerifyPassword }) {
@@ -39,7 +45,19 @@ export default function UserSelectionScreen({ onSelectUser, onBack, onVerifyPass
   useEffect(() => {
     const storedUsers = localStorage.getItem('vault_users');
     if (storedUsers) {
-      setUsers(JSON.parse(storedUsers));
+      const parsed = JSON.parse(storedUsers);
+      let migrated = false;
+      const sanitized = parsed.map((u, idx) => {
+        if (typeof u.avatar === 'string' && u.avatar.includes('dicebear.com')) {
+          migrated = true;
+          return { ...u, avatar: predefinedAvatars[idx % predefinedAvatars.length] };
+        }
+        return u;
+      });
+      setUsers(sanitized);
+      if (migrated) {
+        localStorage.setItem('vault_users', JSON.stringify(sanitized));
+      }
     } else {
       const defaultUser = { id: 'default', name: 'Admin', avatar: predefinedAvatars[0], color: 'var(--color-neon)' };
       setUsers([defaultUser]);
@@ -82,7 +100,7 @@ export default function UserSelectionScreen({ onSelectUser, onBack, onVerifyPass
     
     // Check password
     if (onVerifyPassword) {
-      const isValid = await onVerifyPassword(id, deletePassword);
+      const isValid = await onVerifyPassword(id, deletePassword, { allowEmptyVault: true });
       if (!isValid) {
         setDeleteError(true);
         setIsDeleting(false);
@@ -93,8 +111,10 @@ export default function UserSelectionScreen({ onSelectUser, onBack, onVerifyPass
     const updatedUsers = users.filter(u => u.id !== id);
     setUsers(updatedUsers);
     localStorage.setItem('vault_users', JSON.stringify(updatedUsers));
-    // Also remove their specific vault data to free space
+    // Also remove their specific vault data and encrypted panic record
     localStorage.removeItem(`vault_data_${id}`);
+    await removeUserVaultData(id);
+    await deletePanicUser(id);
     
     setDeleteConfirmId(null);
     setDeletePassword('');

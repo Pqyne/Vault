@@ -5,9 +5,17 @@ import { QRCodeSVG } from 'qrcode.react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLanguage } from '../LanguageContext';
 import AddPasswordModal from './AddPasswordModal';
-import SettingsModal from './SettingsModal';
+import { secureCopy } from '../utils/clipboard';
+import { cancelActiveShares } from '../services/PanicAuthService';
 
-export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockMinutes, setAutoLockMinutes }) {
+export default function Dashboard({
+  onLock,
+  initialItems,
+  initialFolders = [],
+  initialFolderIcons = {},
+  onSaveItems,
+  onOpenSettings,
+}) {
   const { t, language, changeLanguage } = useLanguage();
   
   const toggleLanguage = () => {
@@ -15,8 +23,6 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
   };
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState('general');
   const [items, setItems] = useState(initialItems || []);
   const [qrModalItem, setQrModalItem] = useState(null);
   const [qrCodeUrl, setQrCodeUrl] = useState("");
@@ -27,7 +33,8 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
   const [activeFilter, setActiveFilter] = useState('All');
   const [showAutoLockModal, setShowAutoLockModal] = useState(false);
   const [foldersExpanded, setFoldersExpanded] = useState(true);
-  const [customFolders, setCustomFolders] = useState(() => JSON.parse(localStorage.getItem('vault_custom_folders') || '[]'));
+  const [customFolders, setCustomFolders] = useState(initialFolders);
+  const [folderIcons, setFolderIcons] = useState(initialFolderIcons);
   const [showNewFolderModal, setShowNewFolderModal] = useState(false);
   const [showLockConfirm, setShowLockConfirm] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -51,8 +58,7 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
   const getCategoryIcon = (cat) => {
     if (cat === 'All') return <Folder className="w-5 h-5 text-[var(--color-neon)]" />;
     
-    const customIcons = JSON.parse(localStorage.getItem('vault_folder_icons') || '{}');
-    const iconName = customIcons[cat] || (
+    const iconName = folderIcons[cat] || (
       cat === 'Personal' ? 'User' :
       cat === 'Work' ? 'Briefcase' :
       cat === 'Finance' ? 'CreditCard' :
@@ -74,7 +80,7 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
     }
   };
 
-  const handleCreateFolder = (e) => {
+  const handleCreateFolder = async (e) => {
     e.preventDefault();
     const folderName = newFolderName.trim();
     if (!folderName) return;
@@ -83,18 +89,27 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
       return;
     }
 
-    const updated = [...customFolders, folderName];
-    setCustomFolders(updated);
-    localStorage.setItem('vault_custom_folders', JSON.stringify(updated));
+    const updatedFolders = [...customFolders, folderName];
+    const updatedIcons = { ...folderIcons, [folderName]: newFolderIcon };
+    setCustomFolders(updatedFolders);
+    setFolderIcons(updatedIcons);
 
-    const iconsMap = JSON.parse(localStorage.getItem('vault_folder_icons') || '{}');
-    iconsMap[folderName] = newFolderIcon;
-    localStorage.setItem('vault_folder_icons', JSON.stringify(iconsMap));
+    if (onSaveItems) {
+      await onSaveItems(items, updatedFolders, updatedIcons);
+    }
 
     setNewFolderName('');
     setNewFolderIcon('Folder');
     setShowNewFolderModal(false);
     setActiveFilter(folderName);
+  };
+
+  const handleCreateCustomFolderFromModal = async (folderName, iconName) => {
+    const updatedFolders = customFolders.includes(folderName) ? customFolders : [...customFolders, folderName];
+    const updatedIcons = { ...folderIcons, [folderName]: iconName || 'Folder' };
+    setCustomFolders(updatedFolders);
+    setFolderIcons(updatedIcons);
+    return { updatedFolders, updatedIcons };
   };
 
   const toggleReveal = (id) => {
@@ -125,49 +140,18 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
     }
   };
 
-  // Auto-lock after configured minutes of inactivity
-  useEffect(() => {
-    if (showAutoLockModal) return; // Don't reset if already showing modal
-    let timeout;
-    const resetTimer = () => {
-      clearTimeout(timeout);
-      // Fallback to 5 minutes if autoLockMinutes is undefined
-      const mins = autoLockMinutes || 5;
-      timeout = setTimeout(() => {
-        setShowAutoLockModal(true);
-      }, mins * 60 * 1000); 
-    };
-
-    window.addEventListener('mousemove', resetTimer);
-    window.addEventListener('keydown', resetTimer);
-    resetTimer();
-
-    return () => {
-      clearTimeout(timeout);
-      window.removeEventListener('mousemove', resetTimer);
-      window.removeEventListener('keydown', resetTimer);
-    };
-  }, [autoLockMinutes, showAutoLockModal]);
-
-  // Execute lock 3 seconds after modal appears
-  useEffect(() => {
-    if (showAutoLockModal) {
-      const lockTimer = setTimeout(() => {
-        onLock();
-      }, 3000);
-      return () => clearTimeout(lockTimer);
-    }
-  }, [showAutoLockModal, onLock]);
-
-  // Sync state if initialItems changes (e.g. fresh unlock)
+  // Sync state if initialItems / folders change (e.g. fresh unlock)
   useEffect(() => {
     setItems(initialItems || []);
   }, [initialItems]);
 
-  const openSettings = (tab) => {
-    setSettingsTab(tab);
-    setIsSettingsOpen(true);
-  };
+  useEffect(() => {
+    setCustomFolders(initialFolders || []);
+  }, [initialFolders]);
+
+  useEffect(() => {
+    setFolderIcons(initialFolderIcons || {});
+  }, [initialFolderIcons]);
 
   const openAddModal = () => {
     setItemToEdit(null);
@@ -192,13 +176,13 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
       newItems = [...items, savedItem];
     }
     setItems(newItems);
-    if (onSaveItems) await onSaveItems(newItems);
+    if (onSaveItems) await onSaveItems(newItems, customFolders, folderIcons);
   };
 
   const handleDeleteItem = async (id) => {
     const newItems = items.filter(item => item.id !== id);
     setItems(newItems);
-    if (onSaveItems) await onSaveItems(newItems);
+    if (onSaveItems) await onSaveItems(newItems, customFolders, folderIcons);
   };
 
   const filteredItems = items.filter(item => 
@@ -350,13 +334,13 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
               <Globe className="w-5 h-5" />
               <span className="ml-2 font-bold text-sm uppercase">{language}</span>
             </button>
-            <button onClick={() => openSettings('general')} className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full hover:bg-white/10 transition-colors" title={t('settings')}>
+            <button onClick={() => onOpenSettings && onOpenSettings('general')} className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full hover:bg-white/10 transition-colors" title={t('settings')}>
               <Settings className="w-5 h-5" />
             </button>
-            <button onClick={() => openSettings('guide')} className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full hover:bg-white/10 transition-colors" title={t('guide_tab')}>
+            <button onClick={() => onOpenSettings && onOpenSettings('guide')} className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full hover:bg-white/10 transition-colors" title={t('guide_tab')}>
               <BookOpen className="w-5 h-5" />
             </button>
-            <button onClick={() => openSettings('about')} className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full hover:bg-white/10 transition-colors" title={t('about_tab')}>
+            <button onClick={() => onOpenSettings && onOpenSettings('about')} className="p-2 text-gray-400 hover:text-white bg-white/5 rounded-full hover:bg-white/10 transition-colors" title={t('about_tab')}>
               <Info className="w-5 h-5" />
             </button>
 
@@ -414,13 +398,15 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
                   )}
                   
                   <div className="mt-auto flex justify-end gap-2 items-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    <button 
-                      onClick={() => navigator.clipboard.writeText(item.password)}
-                      title={item.type === 'note' ? "Copy Note" : "Copy Password"}
-                      className="text-gray-400 hover:text-[var(--color-neon)] p-2 rounded-lg hover:bg-white/5 transition-colors"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
+                    {item.protectionLevel !== 'maximum' && (
+                      <button 
+                        onClick={() => secureCopy(item.password)}
+                        title={item.type === 'note' ? "Copy Note" : "Copy Password"}
+                        className="text-gray-400 hover:text-[var(--color-neon)] p-2 rounded-lg hover:bg-white/5 transition-colors"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                    )}
                     <button 
                       onClick={() => openEditModal(item)}
                       title="Edit Item"
@@ -457,16 +443,9 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
         onClose={handleCloseModal} 
         onSave={handleSaveItem}
         itemToEdit={itemToEdit}
-        allCategories={allCategories}
-      />
-
-      {/* Settings Modal */}
-      <SettingsModal 
-        isOpen={isSettingsOpen} 
-        onClose={() => setIsSettingsOpen(false)} 
-        initialTab={settingsTab}
-        autoLockMinutes={autoLockMinutes}
-        setAutoLockMinutes={setAutoLockMinutes}
+        customFolders={customFolders}
+        folderIcons={folderIcons}
+        onCreateCustomFolder={handleCreateCustomFolderFromModal}
       />
 
       {/* Delete Confirmation Modal */}
@@ -558,7 +537,7 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
       <AnimatePresence>
         {qrModalItem && (
           <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={() => setQrModalItem(null)}></motion.div>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={() => { setQrModalItem(null); cancelActiveShares(); }}></motion.div>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="relative z-10 w-full max-w-sm bg-[#0a0a0a] border border-white/10 rounded-3xl p-8 flex flex-col items-center shadow-2xl transition-all duration-300">
               <h3 className="text-xl font-bold text-white mb-6 flex items-center gap-2 text-center">
                 <QrCode className="w-6 h-6 text-[var(--color-neon)]" />
@@ -584,7 +563,7 @@ export default function Dashboard({ onLock, initialItems, onSaveItems, autoLockM
                 )}
               </p>
               <button 
-                onClick={() => setQrModalItem(null)}
+                onClick={() => { setQrModalItem(null); cancelActiveShares(); }}
                 className="w-full py-3 bg-white/5 hover:bg-white/10 text-white font-bold rounded-xl transition-colors border border-white/10"
               >
                 Close

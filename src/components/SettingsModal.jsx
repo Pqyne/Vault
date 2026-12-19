@@ -4,6 +4,8 @@ import { X, Settings, Info, BookOpen, Globe, Monitor, ShieldAlert, AlertTriangle
 import { useLanguage } from '../LanguageContext';
 import CustomSelect from './CustomSelect';
 import { getSfxVolume, setSfxVolume, getMusicVolume, setMusicVolume, isMusicEnabled, setMusicEnabled, playClick } from '../utils/audio';
+import PanicPasswordManager from './PanicPasswordManager';
+import { exportUserVaultBundle } from '../storage/VaultStore';
 
 export default function SettingsModal({ 
   isOpen, 
@@ -13,7 +15,11 @@ export default function SettingsModal({
   setAutoLockMinutes, 
   isLoggedIn, 
   isFullscreen, 
-  setIsFullscreen 
+  setIsFullscreen,
+  currentUser,
+  isPanicMode = false,
+  onVerifyMasterPassword,
+  onReinitializeDecoyVault
 }) {
   const { changeLanguage, language: currentLang, t } = useLanguage();
   
@@ -137,7 +143,16 @@ export default function SettingsModal({
                   {activeTab === 'general' && <GeneralSettings language={language} setLanguage={handleLanguageChange} t={t} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={setAutoLockMinutes} isLoggedIn={isLoggedIn} />}
                   {activeTab === 'audio' && <AudioSettings t={t} />}
                   {activeTab === 'display' && <DisplaySettings t={t} isFullscreen={isFullscreen} setIsFullscreen={setIsFullscreen} />}
-                  {activeTab === 'security' && <SecuritySettings t={t} />}
+                  {activeTab === 'security' && (
+                    <SecuritySettings
+                      t={t}
+                      language={language}
+                      userId={currentUser ? currentUser.id : 'default'}
+                      isPanicMode={isPanicMode}
+                      onVerifyMasterPassword={onVerifyMasterPassword}
+                      onReinitializeDecoyVault={onReinitializeDecoyVault}
+                    />
+                  )}
                   {activeTab === 'guide' && <GuideSettings t={t} />}
                   {activeTab === 'about' && <AboutSettings t={t} />}
                 </motion.div>
@@ -270,25 +285,39 @@ function AboutSettings({ t }) {
   );
 }
 
-function SecuritySettings({ t }) {
-  const handleExportBackup = () => {
+function SecuritySettings({
+  t,
+  language,
+  userId,
+  isPanicMode,
+  onVerifyMasterPassword,
+  onReinitializeDecoyVault,
+}) {
+  const handleExportBackup = async () => {
     try {
       const storedUsers = localStorage.getItem('vault_users');
       const users = storedUsers ? JSON.parse(storedUsers) : [];
       const vaults = {};
-      
-      users.forEach(user => {
-        const vaultData = localStorage.getItem(`vault_data_${user.id}`);
-        if (vaultData) {
-          vaults[user.id] = vaultData;
+
+      if (isPanicMode) {
+        const bundle = await exportUserVaultBundle(userId, true);
+        if (bundle) {
+          vaults[userId] = bundle;
         }
-      });
+      } else {
+        for (const user of users) {
+          const bundle = await exportUserVaultBundle(user.id, false);
+          if (bundle) {
+            vaults[user.id] = bundle;
+          }
+        }
+      }
 
       const backupObj = {
         vault_backup: true,
-        version: "1.0.0",
+        version: "2.0.0",
         export_date: new Date().toISOString(),
-        users,
+        users: isPanicMode ? users.filter(u => u.id === userId) : users,
         vaults
       };
 
@@ -328,19 +357,14 @@ function SecuritySettings({ t }) {
         </button>
       </div>
       
-      <div className="bg-red-500/10 p-6 rounded-2xl border border-red-500/30 space-y-4">
-        <h4 className="text-red-400 font-bold text-xl flex items-center gap-2">
-          <AlertTriangle className="w-6 h-6" /> {t('panic_title')}
-        </h4>
-        <p className="text-gray-300 text-lg leading-relaxed">
-          {t('panic_desc1')} <br/>
-          <span className="inline-block mt-4 mb-2 bg-black/50 text-[var(--color-neon)] px-6 py-2 rounded-xl font-mono font-bold tracking-widest text-3xl shadow-[0_0_15px_var(--color-neon-dim)]">1234567</span>
-          <br/><br/>
-          {t('panic_desc2')}
-          <strong className="text-white block mt-2">{t('panic_desc3')}</strong> 
-          {t('panic_desc4')}
-        </p>
-      </div>
+      <PanicPasswordManager
+        userId={userId}
+        isPanicMode={isPanicMode}
+        onVerifyMasterPassword={onVerifyMasterPassword}
+        onReinitializeDecoyVault={onReinitializeDecoyVault}
+        t={t}
+        language={language}
+      />
     </div>
   );
 }
