@@ -134,7 +134,6 @@ const dict = {
     restore_error: "Invalid backup file structure.",
     // Settings: About
     about_desc: "A completely offline-first, highly secure desktop vault designed to protect your digital identity using military-grade encryption.",
-    about_made: "Made by Antigravity AI.",
     // Lock Screen
     welcome_back: "Welcome Back",
     enter_master: "Enter Master Password to decrypt your vault",
@@ -304,7 +303,6 @@ const dict = {
     restore_error: "ملف النسخة الاحتياطية غير صالح.",
     // Settings: About
     about_desc: "خزنة سطح مكتب آمنة جداً تعمل بدون إنترنت (Offline-First) مصممة لحماية هويتك الرقمية باستخدام تشفير عسكري.",
-    about_made: "صُنع بواسطة نظام Antigravity AI.",
     // Lock Screen
     welcome_back: "مرحباً بعودتك",
     enter_master: "أدخل كلمة المرور الرئيسية",
