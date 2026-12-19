@@ -14,6 +14,7 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
   const { t, language } = useLanguage();
   const [password, setPassword] = useState('');
   const [isError, setIsError] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   
@@ -26,7 +27,9 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
   useEffect(() => {
     let active = true;
     const userId = user ? user.id : 'default';
-    if (isDesktopBackendAvailable()) {
+    setErrorMessage('');
+    setIsError(false);
+    if (!isNewVault && isDesktopBackendAvailable()) {
       getCooldownStatus(userId)
         .then((res) => {
           if (!active) return;
@@ -41,7 +44,7 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, isNewVault]);
 
   useEffect(() => {
     if (lockoutRemaining <= 0) return;
@@ -61,17 +64,30 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (lockoutRemaining > 0 || password.length < minPasswordLength) {
+    if (!isNewVault && lockoutRemaining > 0) {
       triggerError();
+      return;
+    }
+    if (password.length < minPasswordLength) {
+      triggerError(
+        isNewVault
+          ? (language === 'ar' ? 'يجب أن تكون كلمة المرور 10 أحرف على الأقل' : 'Password must be at least 10 characters')
+          : ''
+      );
       return;
     }
     
     setIsLoading(true);
+    setErrorMessage('');
     setTimeout(async () => {
       const success = await onUnlock(password);
       if (!success) {
         setIsLoading(false);
-        await handleFailedAttempt();
+        if (isNewVault) {
+          triggerError(language === 'ar' ? 'حدث خطأ أثناء إنشاء الخزنة' : 'Failed to create vault');
+        } else {
+          await handleFailedAttempt();
+        }
       } else {
         await handleSuccessUnlock();
       }
@@ -113,9 +129,10 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
     setLockoutRemaining(0);
   };
 
-  const triggerError = () => {
+  const triggerError = (customMsg = '') => {
+    setErrorMessage(customMsg);
     setIsError(true);
-    setTimeout(() => setIsError(false), 500);
+    setTimeout(() => setIsError(false), 1500);
   };
 
   const formatTime = (seconds) => {
@@ -200,7 +217,7 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
             </div>
           )}
 
-          {lockoutRemaining > 0 ? (
+          {!isNewVault && lockoutRemaining > 0 ? (
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -224,9 +241,9 @@ export default function LockScreen({ onUnlock, isNewVault, onReset, onBack, user
               className="flex items-center justify-center gap-2 text-red-400 text-sm"
             >
               <ShieldAlert className="w-4 h-4" />
-              <span>{t('invalid_pwd')}</span>
+              <span>{errorMessage || (isNewVault ? (language === 'ar' ? 'حدث خطأ أثناء إنشاء الخزنة' : 'Failed to create vault') : t('invalid_pwd'))}</span>
             </motion.div>
-          ) : failedAttempts > 0 && (
+          ) : !isNewVault && failedAttempts > 0 && (
             <div className="text-center text-xs text-gray-500">
               {language === 'ar' ? `محاولات خاطئة سابقة: ${failedAttempts}` : `Previous failed attempts: ${failedAttempts}`}
             </div>

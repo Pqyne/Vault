@@ -190,7 +190,22 @@ function App() {
       const userId = currentUser ? currentUser.id : 'default';
       const salt = await getOrInitializeSalt(userId);
       
-      // Check Panic Mode against encrypted Tauri backend hash
+      if (!hasVault) {
+        // Creating a brand-new vault: do NOT check panic mode or decrypt anything
+        setIsPanicMode(false);
+        const key = await deriveMasterKey(password, salt);
+        setCryptoKey(key);
+        setVaultItems([]);
+        setVaultFolders([]);
+        setVaultFolderIcons({});
+        const newPayload = await encryptVault({ version: 2, items: [], customFolders: [], folderIcons: {} }, key);
+        await saveEncryptedVault(newPayload, false, userId);
+        setHasVault(true);
+        setAppState('dashboard');
+        return true;
+      }
+
+      // Check Panic Mode against encrypted Tauri backend hash (existing vaults only)
       const isPanic = await verifyPanicPassword(userId, password);
       if (isPanic) {
         // PANIC TRIGGERED! Load the Fake Vault (Plausible Deniability)

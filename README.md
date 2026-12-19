@@ -10,7 +10,7 @@ A local-first, 100% offline desktop password and secure notes manager built with
 
 Download the standalone `.exe` and run it directly — no installation required:
 
-**[Download Vault_Desktop_v1.3.0.exe](https://github.com/Pqyne/Vault/releases/latest/download/Vault_Desktop_v1.3.0.exe)** (or view [all releases](https://github.com/Pqyne/Vault/releases))
+**[Download Vault_Desktop_v1.3.1.exe](https://github.com/Pqyne/Vault/releases/latest/download/Vault_Desktop_v1.3.1.exe)** (or view [all releases](https://github.com/Pqyne/Vault/releases))
 
 <p align="center">
   <img src="docs/assets/preview.png" alt="Vault UI Preview" width="100%" />
