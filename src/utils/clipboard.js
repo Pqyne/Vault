@@ -1,11 +1,25 @@
+import { invoke } from '@tauri-apps/api/core';
+
 let clearTimerId = null;
-let lastCopiedSecret = null;
+
+function isTauri() {
+  return Boolean(typeof window !== 'undefined' && window.__TAURI_INTERNALS__);
+}
 
 /**
  * Copy sensitive text to the clipboard and automatically clear it after `clearAfterMs`.
+ * Uses native Rust `arboard` in Tauri so clearing works even when the window is unfocused.
  */
 export async function secureCopy(text, clearAfterMs = 20000) {
   if (!text) return;
+
+  if (isTauri()) {
+    await invoke('clipboard_copy_secret', {
+      secret: text,
+      clearAfterSecs: Math.max(5, Math.round(clearAfterMs / 1000)),
+    });
+    return;
+  }
 
   if (clearTimerId) {
     clearTimeout(clearTimerId);
@@ -13,22 +27,12 @@ export async function secureCopy(text, clearAfterMs = 20000) {
   }
 
   await navigator.clipboard.writeText(text);
-  lastCopiedSecret = text;
-
   clearTimerId = setTimeout(async () => {
     try {
-      if (navigator.clipboard.readText) {
-        const current = await navigator.clipboard.readText();
-        if (current === lastCopiedSecret) {
-          await navigator.clipboard.writeText('');
-        }
-      } else {
-        await navigator.clipboard.writeText('');
-      }
+      await navigator.clipboard.writeText('');
     } catch {
-      // Clipboard read/write may fail if window is unfocused; best-effort clear
+      // Best-effort clear in browser mode
     } finally {
-      lastCopiedSecret = null;
       clearTimerId = null;
     }
   }, clearAfterMs);
@@ -42,12 +46,19 @@ export async function clearPendingClipboard() {
     clearTimeout(clearTimerId);
     clearTimerId = null;
   }
-  if (lastCopiedSecret !== null) {
+
+  if (isTauri()) {
     try {
-      await navigator.clipboard.writeText('');
+      await invoke('clipboard_clear');
     } catch {
-      // Ignore if clipboard is unavailable
+      // Ignore if unavailable
     }
-    lastCopiedSecret = null;
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText('');
+  } catch {
+    // Ignore if clipboard is unavailable
   }
 }

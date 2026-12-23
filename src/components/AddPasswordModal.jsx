@@ -6,6 +6,7 @@ import CustomSelect from './CustomSelect';
 import zxcvbn from 'zxcvbn';
 import { useLanguage } from '../LanguageContext';
 import { generateSecurePassword } from '../utils/secureRandom';
+import { isValidTotpSecret, extractBase32Secret } from '../utils/totp';
 
 export default function AddPasswordModal({
   isOpen,
@@ -14,13 +15,14 @@ export default function AddPasswordModal({
   itemToEdit,
   customFolders = [],
   folderIcons = {},
-  onCreateCustomFolder,
 }) {
   const { t, language } = useLanguage();
   const [title, setTitle] = useState('');
   const [itemType, setItemType] = useState('password');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [backupCodes, setBackupCodes] = useState('');
   const [noteContent, setNoteContent] = useState('');
   const [passwordHistory, setPasswordHistory] = useState([]);
   const [category, setCategory] = useState('Personal');
@@ -44,10 +46,31 @@ export default function AddPasswordModal({
   };
 
   const popularServices = [
-    "GitHub", "Google", "Facebook", "Twitter", "X (Twitter)", "LinkedIn", 
-    "Instagram", "Netflix", "Spotify", "Amazon", "Microsoft", "Apple", 
-    "Discord", "Slack", "Steam", "Epic Games", "Dropbox", "PayPal", 
-    "Reddit", "Twitch", "Yahoo", "Outlook", "ProtonMail", "Binance", "Coinbase"
+    // Social Media & Messaging
+    "Facebook", "Instagram", "X (Twitter)", "Twitter", "TikTok", "Snapchat",
+    "LinkedIn", "Reddit", "Pinterest", "Tumblr", "Threads", "Bluesky",
+    "Mastodon", "Discord", "Telegram", "WhatsApp", "Signal", "Viber",
+    "WeChat", "Line", "VK", "Quora", "Medium", "Twitch", "Kick",
+    // Google Ecosystem
+    "Google", "Gmail", "YouTube", "Google Drive", "Google Photos", "Google Cloud",
+    "Google Docs", "Google Sheets", "Google Calendar", "Google Meet", "Google Maps",
+    "Google Play", "Google Ads", "Google Analytics", "Google Keep", "Google Workspace",
+    "Google Gemini", "Google Chrome", "Firebase", "Blogger",
+    // Proton Ecosystem
+    "Proton", "Proton Mail", "Proton VPN", "Proton Drive", "Proton Pass",
+    "Proton Calendar", "Proton Wallet", "SimpleLogin",
+    // Privacy & Security Services
+    "Tuta (Tutanota)", "Skiff", "Startpage", "DuckDuckGo", "Brave", "Firefox",
+    "Mullvad VPN", "IVPN", "NordVPN", "Surfshark", "Bitwarden", "1Password",
+    "KeePass", "Nextcloud", "Tresorit", "Mega", "Filen", "Ente",
+    "Standard Notes", "Obsidian", "Synology", "Tor Project", "Session", "Element (Matrix)",
+    "AnonAddy (addy.io)", "Cloudflare", "Tailscale",
+    // General, Tech, Finance & Entertainment
+    "GitHub", "GitLab", "Bitbucket", "Microsoft", "Outlook", "OneDrive",
+    "Apple", "iCloud", "Amazon", "AWS", "Dropbox", "Slack",
+    "Zoom", "Notion", "Figma", "Yahoo", "Netflix", "Spotify",
+    "Steam", "Epic Games", "PlayStation", "Xbox", "PayPal", "Stripe",
+    "Binance", "Coinbase", "Wise", "Revolut", "OpenAI (ChatGPT)", "Claude"
   ];
 
   useEffect(() => {
@@ -58,9 +81,13 @@ export default function AddPasswordModal({
         setNoteContent(itemToEdit.password || '');
         setPassword('');
         setUsername('');
+        setTotpSecret('');
+        setBackupCodes('');
       } else {
         setUsername(itemToEdit.username || '');
         setPassword('');
+        setTotpSecret(itemToEdit.totpSecret || '');
+        setBackupCodes(itemToEdit.backupCodes || '');
         setNoteContent('');
       }
       
@@ -80,6 +107,8 @@ export default function AddPasswordModal({
       setItemType('password');
       setUsername('');
       setPassword('');
+      setTotpSecret('');
+      setBackupCodes('');
       setNoteContent('');
       setCategory('Personal');
       setCustomCategory('');
@@ -137,11 +166,15 @@ export default function AddPasswordModal({
     }
 
     let finalCategory = category;
+    let newFolderMeta = null;
     if (category === 'Custom') {
       finalCategory = customCategory.trim() || 'Custom';
-      if (onCreateCustomFolder) {
-        onCreateCustomFolder(finalCategory, selectedIcon);
-      }
+      newFolderMeta = { name: finalCategory, icon: selectedIcon };
+    }
+
+    if (itemType === 'password' && totpSecret.trim() && !isValidTotpSecret(totpSecret)) {
+      alert(language === 'ar' ? 'مفتاح 2FA غير صالح (يجب أن يكون بصيغة Base32).' : 'Invalid 2FA secret key (must be valid Base32).');
+      return;
     }
 
     onSave({
@@ -150,10 +183,12 @@ export default function AddPasswordModal({
       title,
       username: itemType === 'note' ? '' : username,
       password: finalPassword,
+      totpSecret: itemType === 'note' ? '' : extractBase32Secret(totpSecret).replace(/[\s\-=]+/g, '').toUpperCase(),
+      backupCodes: itemType === 'note' ? '' : backupCodes.trim(),
       category: finalCategory,
       protectionLevel,
       strength: itemType === 'note' ? 'none' : finalStrength
-    });
+    }, newFolderMeta);
     
     // Reset handled by useEffect on reopen
     setShowGenerator(false);
@@ -341,6 +376,32 @@ export default function AddPasswordModal({
                         <Wand2 className="w-5 h-5" />
                       </button>
                     </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">
+                      {language === 'ar' ? 'مفتاح المصادقة الثنائية (2FA / TOTP) - اختياري' : '2FA / TOTP Secret Key (Optional)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={totpSecret}
+                      onChange={(e) => setTotpSecret(e.target.value)}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white outline-none focus:border-[var(--color-neon)] transition-colors font-mono text-sm"
+                      placeholder="JBSWY3DPEHPK3PXP"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm text-gray-400 mb-1">
+                      {language === 'ar' ? 'رموز الاسترداد الاحتياطية (2FA Recovery Codes) - اختياري' : '2FA Recovery / Backup Codes (Optional)'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={backupCodes}
+                      onChange={(e) => setBackupCodes(e.target.value)}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white outline-none focus:border-[var(--color-neon)] transition-colors font-mono text-xs resize-none"
+                      placeholder={language === 'ar' ? 'ضع كل رمز في سطر منفصل...' : 'One code per line...'}
+                    />
                   </div>
                 </>
               )}

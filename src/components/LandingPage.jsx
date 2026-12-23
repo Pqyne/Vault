@@ -105,10 +105,17 @@ export default function LandingPage({ onStart, onOpenSettings }) {
       try {
         const data = JSON.parse(event.target.result);
         if (data.vault_backup && Array.isArray(data.users) && data.vaults && typeof data.vaults === 'object') {
+          const sanitizedUsers = data.users
+            .filter(u => u && typeof u.id === 'string' && u.id.trim())
+            .map(u => ({
+              ...u,
+              name: typeof u.name === 'string' ? u.name : (typeof u.username === 'string' ? u.username : 'User'),
+              avatar: typeof u.avatar === 'string' && (u.avatar.startsWith('data:image/') || u.avatar.startsWith('/')) ? u.avatar : ''
+            }));
           for (const [userId, bundle] of Object.entries(data.vaults)) {
             await importUserVaultBundle(userId, bundle);
           }
-          localStorage.setItem('vault_users', JSON.stringify(data.users));
+          localStorage.setItem('vault_users', JSON.stringify(sanitizedUsers));
           alert(t('restore_success'));
           onStart();
         } else {
@@ -123,9 +130,16 @@ export default function LandingPage({ onStart, onOpenSettings }) {
   };
 
   useEffect(() => {
-    const storedUsers = localStorage.getItem('vault_users');
-    if (storedUsers && JSON.parse(storedUsers).length > 0) {
-      setHasExistingUsers(true);
+    try {
+      const storedUsers = localStorage.getItem('vault_users');
+      if (storedUsers) {
+        const parsed = JSON.parse(storedUsers);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setHasExistingUsers(true);
+        }
+      }
+    } catch {
+      setHasExistingUsers(false);
     }
   }, []);
 
@@ -509,7 +523,7 @@ function PasswordTester({ language }) {
             </div>
 
             {result.feedback && (result.feedback.warning || result.feedback.suggestions.length > 0) && (
-              <div className="bg-white/5 border border-white/5 p-4 rounded-xl text-xs space-y-2 text-right" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+              <div className="bg-white/5 border border-white/5 p-4 rounded-xl text-xs space-y-2 text-start" dir={language === 'ar' ? 'rtl' : 'ltr'}>
                 {result.feedback.warning && (
                   <p className="text-red-400 font-bold">⚠️ {result.feedback.warning}</p>
                 )}
@@ -697,7 +711,7 @@ function BackupValidator({ language }) {
               <ShieldCheck className="w-5 h-5 text-[var(--color-neon)] animate-bounce" />
               <span>{language === 'ar' ? 'النسخة الاحتياطية صالحة تماماً!' : 'Backup is completely valid!'}</span>
             </div>
-            <div className="grid grid-cols-2 gap-4 text-xs text-gray-300 pt-2 border-t border-white/5 text-right" dir={language === 'ar' ? 'rtl' : 'ltr'}>
+            <div className="grid grid-cols-2 gap-4 text-xs text-gray-300 pt-2 border-t border-white/5 text-start" dir={language === 'ar' ? 'rtl' : 'ltr'}>
               <div>
                 <span className="text-gray-500 block">{language === 'ar' ? 'الملف الشخصي:' : 'Profile name:'}</span>
                 <strong className="text-white text-sm">{result.profileName}</strong>

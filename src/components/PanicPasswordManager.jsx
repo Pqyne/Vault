@@ -14,6 +14,7 @@ const COMMON_WEAK_CODES = new Set(['123456', '1234567', '12345678', '000000', '1
 export default function PanicPasswordManager({
   userId = 'default',
   isPanicMode = false,
+  sessionToken = null,
   onVerifyMasterPassword,
   onReinitializeDecoyVault,
   t,
@@ -114,7 +115,7 @@ export default function PanicPasswordManager({
         return;
       }
 
-      await setPanicPassword(userId, newPanic);
+      await setPanicPassword(userId, newPanic, sessionToken);
       if (onReinitializeDecoyVault) {
         await onReinitializeDecoyVault(userId, newPanic);
       }
@@ -151,7 +152,7 @@ export default function PanicPasswordManager({
         return;
       }
 
-      await disablePanicPassword(userId);
+      await disablePanicPassword(userId, sessionToken);
       await removePanicVault(userId);
 
       clearSensitiveFields();

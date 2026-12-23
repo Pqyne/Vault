@@ -13,29 +13,6 @@ export function generateRandomBytes(size) {
 }
 
 /**
- * Hash password using Argon2id and return raw Base64 string
- */
-export async function hashPasswordRaw(password, salt) {
-  const keyLength = 32;
-  const passwordBytes = new TextEncoder().encode(password);
-  
-  const keyHashBytes = await argon2id({
-    password: passwordBytes,
-    salt: salt,
-    parallelism: 1,
-    iterations: 3,
-    memorySize: 65536,
-    hashLength: keyLength,
-    outputType: 'binary'
-  });
-
-  const base64 = bufferToBase64(keyHashBytes);
-  passwordBytes.fill(0); // Sweep password from RAM
-  keyHashBytes.fill(0); // Sweep hash from RAM
-  return base64;
-}
-
-/**
  * Derive an AES-GCM key from a master password using Argon2id
  * Passes raw binary bytes directly into WebCrypto without intermediate JS strings.
  */
@@ -70,16 +47,20 @@ export async function deriveMasterKey(password, salt) {
 }
 
 /**
- * Encrypt a JSON object using AES-GCM
- * Returns { ciphertextBase64, ivBase64 }
+ * Encrypt a JSON object using AES-GCM with optional AAD
+ * Returns { ciphertext, iv }
  */
-export async function encryptVault(dataObj, cryptoKey) {
+export async function encryptVault(dataObj, cryptoKey, aadString = '') {
   const iv = generateRandomBytes(IV_SIZE);
   const dataString = JSON.stringify(dataObj);
   const dataBytes = new TextEncoder().encode(dataString);
+  const params = { name: 'AES-GCM', iv };
+  if (aadString) {
+    params.additionalData = new TextEncoder().encode(aadString);
+  }
 
   const encryptedBuffer = await window.crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv: iv },
+    params,
     cryptoKey,
     dataBytes
   );
@@ -93,26 +74,38 @@ export async function encryptVault(dataObj, cryptoKey) {
 }
 
 /**
- * Decrypt a JSON object using AES-GCM
+ * Decrypt a JSON object using AES-GCM with optional AAD (backward-compatible fallback)
  */
-export async function decryptVault(ciphertextBase64, ivBase64, cryptoKey) {
+export async function decryptVault(ciphertextBase64, ivBase64, cryptoKey, aadString = '') {
   const ciphertextBuffer = base64ToBuffer(ciphertextBase64);
   const ivBuffer = base64ToBuffer(ivBase64);
 
-  try {
+  const runDecrypt = async (useAad) => {
+    const params = { name: 'AES-GCM', iv: ivBuffer };
+    if (useAad && aadString) {
+      params.additionalData = new TextEncoder().encode(aadString);
+    }
     const decryptedBuffer = await window.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: ivBuffer },
+      params,
       cryptoKey,
       ciphertextBuffer
     );
     const dataString = new TextDecoder().decode(decryptedBuffer);
-    
-    // Sweep decrypted array buffer from RAM by wrapping it in Uint8Array
     const sweepView = new Uint8Array(decryptedBuffer);
     sweepView.fill(0);
-    
     return JSON.parse(dataString);
+  };
+
+  try {
+    return await runDecrypt(Boolean(aadString));
   } catch (error) {
+    if (aadString) {
+      try {
+        return await runDecrypt(false);
+      } catch {
+        throw new Error('Decryption failed. Incorrect password or corrupted data.');
+      }
+    }
     throw new Error('Decryption failed. Incorrect password or corrupted data.');
   }
 }

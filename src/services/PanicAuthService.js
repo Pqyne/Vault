@@ -22,14 +22,28 @@ export async function getPanicStatus(userId = 'default') {
   };
 }
 
+export async function beginAuthSession(userId = 'default') {
+  if (!isDesktopBackendAvailable()) {
+    return null;
+  }
+  return await invoke('auth_begin_session', { userId });
+}
+
+export async function endAuthSession() {
+  if (!isDesktopBackendAvailable()) {
+    return;
+  }
+  await invoke('auth_end_session');
+}
+
 /**
  * Set or update the Panic Mode password in the encrypted Tauri backend store.
  */
-export async function setPanicPassword(userId = 'default', panicPassword) {
+export async function setPanicPassword(userId = 'default', panicPassword, sessionToken) {
   if (!isDesktopBackendAvailable()) {
     throw new Error('Encrypted Panic Mode requires the Tauri desktop application.');
   }
-  await invoke('panic_set_password', { userId, panicPassword });
+  await invoke('panic_set_password', { userId, panicPassword, sessionToken: sessionToken || '' });
 }
 
 /**
@@ -45,11 +59,11 @@ export async function verifyPanicPassword(userId = 'default', candidate) {
 /**
  * Disable Panic Mode for a user in the encrypted Tauri backend store.
  */
-export async function disablePanicPassword(userId = 'default') {
+export async function disablePanicPassword(userId = 'default', sessionToken) {
   if (!isDesktopBackendAvailable()) {
     throw new Error('Encrypted Panic Mode requires the Tauri desktop application.');
   }
-  await invoke('panic_disable', { userId });
+  await invoke('panic_disable', { userId, sessionToken: sessionToken || '' });
 }
 
 /**

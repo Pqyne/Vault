@@ -1,7 +1,4 @@
-import { useEffect } from 'react';
-
 // Audio Context for Web Audio API SFX synthesis
-let audioCtx = null;
 let bgMusic = null;
 
 // Default volumes (0.0 to 1.0)
@@ -24,10 +21,7 @@ export function initBackgroundMusic() {
     // Automatically attempt play if enabled
     if (musicEnabled) {
       const startMusic = () => {
-        bgMusic.play().catch(() => {
-          // Browser requires user interaction before audio plays
-          console.log("Waiting for user interaction to start background music.");
-        });
+        bgMusic.play().catch(() => {});
       };
       
       window.addEventListener('click', startMusic, { once: true });

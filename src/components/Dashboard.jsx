@@ -7,6 +7,7 @@ import { useLanguage } from '../LanguageContext';
 import AddPasswordModal from './AddPasswordModal';
 import { secureCopy } from '../utils/clipboard';
 import { cancelActiveShares } from '../services/PanicAuthService';
+import { generateTOTP } from '../utils/totp';
 
 export default function Dashboard({
   onLock,
@@ -31,7 +32,6 @@ export default function Dashboard({
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
   const [revealedPasswords, setRevealedPasswords] = useState(new Set());
   const [activeFilter, setActiveFilter] = useState('All');
-  const [showAutoLockModal, setShowAutoLockModal] = useState(false);
   const [foldersExpanded, setFoldersExpanded] = useState(true);
   const [customFolders, setCustomFolders] = useState(initialFolders);
   const [folderIcons, setFolderIcons] = useState(initialFolderIcons);
@@ -104,12 +104,26 @@ export default function Dashboard({
     setActiveFilter(folderName);
   };
 
-  const handleCreateCustomFolderFromModal = async (folderName, iconName) => {
-    const updatedFolders = customFolders.includes(folderName) ? customFolders : [...customFolders, folderName];
-    const updatedIcons = { ...folderIcons, [folderName]: iconName || 'Folder' };
-    setCustomFolders(updatedFolders);
-    setFolderIcons(updatedIcons);
-    return { updatedFolders, updatedIcons };
+  const handleSaveItem = async (savedItem, newFolderMeta = null) => {
+    let nextFolders = customFolders;
+    let nextIcons = folderIcons;
+    if (newFolderMeta && newFolderMeta.name) {
+      nextFolders = customFolders.includes(newFolderMeta.name)
+        ? customFolders
+        : [...customFolders, newFolderMeta.name];
+      nextIcons = { ...folderIcons, [newFolderMeta.name]: newFolderMeta.icon || 'Folder' };
+      setCustomFolders(nextFolders);
+      setFolderIcons(nextIcons);
+    }
+
+    let newItems;
+    if (items.some(i => i.id === savedItem.id)) {
+      newItems = items.map(i => i.id === savedItem.id ? savedItem : i);
+    } else {
+      newItems = [...items, savedItem];
+    }
+    setItems(newItems);
+    if (onSaveItems) await onSaveItems(newItems, nextFolders, nextIcons);
   };
 
   const toggleReveal = (id) => {
@@ -168,17 +182,6 @@ export default function Dashboard({
     setTimeout(() => setItemToEdit(null), 300); // clear after animation
   };
 
-  const handleSaveItem = async (savedItem) => {
-    let newItems;
-    if (items.some(i => i.id === savedItem.id)) {
-      newItems = items.map(i => i.id === savedItem.id ? savedItem : i);
-    } else {
-      newItems = [...items, savedItem];
-    }
-    setItems(newItems);
-    if (onSaveItems) await onSaveItems(newItems, customFolders, folderIcons);
-  };
-
   const handleDeleteItem = async (id) => {
     const newItems = items.filter(item => item.id !== id);
     setItems(newItems);
@@ -187,8 +190,8 @@ export default function Dashboard({
 
   const filteredItems = items.filter(item => 
     (activeFilter === 'All' || item.category === activeFilter) &&
-    (item.title.toLowerCase().includes(search.toLowerCase()) || 
-    item.username.toLowerCase().includes(search.toLowerCase()))
+    ((item.title || '').toLowerCase().includes(search.toLowerCase()) || 
+    (item.username || '').toLowerCase().includes(search.toLowerCase()))
   );
 
   return (
@@ -299,10 +302,17 @@ export default function Dashboard({
           </div>
         </nav>
 
-        <div className="p-4 border-t border-white/5">
+        <div className="p-4 border-t border-white/5 space-y-2">
           <button 
             onClick={() => setShowLockConfirm(true)}
-            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-400 hover:text-[var(--color-neon)] hover:bg-white/5 transition-colors cursor-pointer"
+          >
+            <Users className="w-5 h-5" />
+            <span>{language === 'ar' ? 'اختيار البروفايل' : 'Switch Profile'}</span>
+          </button>
+          <button 
+            onClick={() => setShowLockConfirm(true)}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           >
             <LogOut className="w-5 h-5" />
             <span>{t('lock_vault')}</span>
@@ -392,20 +402,46 @@ export default function Dashboard({
                   </div>
                   
                   {item.type === 'note' ? (
-                    <p className="text-gray-500 text-sm italic mb-6">Encrypted Note</p>
+                    revealedPasswords.has(item.id) ? (
+                      <p className="text-gray-300 text-xs font-mono mb-4 line-clamp-3 break-all">{item.password}</p>
+                    ) : (
+                      <p className="text-gray-500 text-sm italic mb-6">Encrypted Note</p>
+                    )
                   ) : (
-                    <p className="text-gray-400 text-sm font-mono mb-6 truncate">{item.username}</p>
+                    <>
+                      <p className="text-gray-400 text-sm font-mono mb-2 truncate">{item.username}</p>
+                      {revealedPasswords.has(item.id) && (
+                        <p className="text-[var(--color-neon)] text-xs font-mono mb-2 truncate">{item.password}</p>
+                      )}
+                      {item.totpSecret && (
+                        <TotpBadge secret={item.totpSecret} allowCopy={item.protectionLevel !== 'maximum'} />
+                      )}
+                      {item.backupCodes && revealedPasswords.has(item.id) && (
+                        <div className="bg-black/40 border border-white/10 rounded-lg p-2 mb-2 text-[11px] font-mono text-gray-300 whitespace-pre-wrap break-all max-h-16 overflow-y-auto">
+                          {item.backupCodes}
+                        </div>
+                      )}
+                    </>
                   )}
                   
                   <div className="mt-auto flex justify-end gap-2 items-center opacity-0 group-hover:opacity-100 transition-opacity">
                     {item.protectionLevel !== 'maximum' && (
-                      <button 
-                        onClick={() => secureCopy(item.password)}
-                        title={item.type === 'note' ? "Copy Note" : "Copy Password"}
-                        className="text-gray-400 hover:text-[var(--color-neon)] p-2 rounded-lg hover:bg-white/5 transition-colors"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
+                      <>
+                        <button
+                          onClick={() => toggleReveal(item.id)}
+                          title={revealedPasswords.has(item.id) ? "Hide" : "Reveal"}
+                          className="text-gray-400 hover:text-[var(--color-neon)] p-2 rounded-lg hover:bg-white/5 transition-colors"
+                        >
+                          {revealedPasswords.has(item.id) ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                        <button 
+                          onClick={() => secureCopy(item.password)}
+                          title={item.type === 'note' ? "Copy Note" : "Copy Password"}
+                          className="text-gray-400 hover:text-[var(--color-neon)] p-2 rounded-lg hover:bg-white/5 transition-colors"
+                        >
+                          <Copy className="w-4 h-4" />
+                        </button>
+                      </>
                     )}
                     <button 
                       onClick={() => openEditModal(item)}
@@ -445,7 +481,6 @@ export default function Dashboard({
         itemToEdit={itemToEdit}
         customFolders={customFolders}
         folderIcons={folderIcons}
-        onCreateCustomFolder={handleCreateCustomFolderFromModal}
       />
 
       {/* Delete Confirmation Modal */}
@@ -499,35 +534,6 @@ export default function Dashboard({
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Auto Lock Modal */}
-      <AnimatePresence>
-        {showAutoLockModal && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/90 backdrop-blur-xl"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative z-10 w-full max-w-md glass-card border border-red-500/30 shadow-[0_0_50px_rgba(239,68,68,0.2)] rounded-3xl overflow-hidden flex flex-col items-center justify-center p-12 text-center"
-            >
-              <div className="w-24 h-24 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-8 relative">
-                <div className="absolute inset-0 rounded-full border-t-2 border-red-500 animate-spin"></div>
-                <Lock className="w-10 h-10 text-red-500" />
-              </div>
-              <h2 className="text-3xl font-black text-white mb-4 uppercase tracking-widest text-red-400">Locked</h2>
-              <p className="text-gray-300 text-lg leading-relaxed">
-                {t('autolock_msg')}
-              </p>
             </motion.div>
           </div>
         )}
@@ -772,6 +778,47 @@ function HealthDashboard({ items }) {
           <h3 className="text-2xl font-black text-[var(--color-neon)] mb-2">{t('health_secure')}</h3>
           <p className="text-gray-400">{t('health_secure_desc')}</p>
         </div>
+      )}
+    </div>
+  );
+}
+
+function TotpBadge({ secret, allowCopy }) {
+  const [totp, setTotp] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const tick = async () => {
+      const res = await generateTOTP(secret);
+      if (active) setTotp(res);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, [secret]);
+
+  if (!totp) return null;
+
+  return (
+    <div className="inline-flex items-center gap-2 bg-black/50 border border-[var(--color-neon)]/30 rounded-lg px-2.5 py-1 text-xs font-mono mb-2">
+      <span className="text-[var(--color-neon)] font-bold tracking-widest">
+        {totp.code.slice(0, 3)} {totp.code.slice(3)}
+      </span>
+      <span className={`text-[10px] ${totp.remaining <= 5 ? 'text-red-400 font-bold' : 'text-gray-400'}`}>
+        {totp.remaining}s
+      </span>
+      {allowCopy && (
+        <button
+          type="button"
+          onClick={() => secureCopy(totp.code)}
+          title="Copy 2FA Code"
+          className="text-gray-400 hover:text-[var(--color-neon)] transition-colors cursor-pointer"
+        >
+          <Copy className="w-3 h-3" />
+        </button>
       )}
     </div>
   );

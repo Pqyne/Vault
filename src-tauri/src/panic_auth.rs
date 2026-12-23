@@ -27,9 +27,17 @@ const LEGACY_KEYRING_USER: &str = "panic_store_master_key_v1";
 const MIN_PANIC_PASSWORD_LEN: usize = 6;
 const DUMMY_SALT_B64: &str = "AAAAAAAAAAAAAAAAAAAAAA";
 
+#[derive(Clone)]
+struct ActiveSession {
+    user_id: String,
+    token: Zeroizing<String>,
+    is_panic: bool,
+}
+
 lazy_static! {
     static ref STORE_LOCK: Mutex<()> = Mutex::new(());
     static ref MONOTONIC_LOCKOUTS: Mutex<HashMap<String, Instant>> = Mutex::new(HashMap::new());
+    static ref ACTIVE_SESSION: Mutex<Option<ActiveSession>> = Mutex::new(None);
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -537,8 +545,67 @@ fn cooldown_reset_at(path: &Path, dek: &[u8; 32], user_id: &str) -> Result<(), S
     Ok(())
 }
 
+fn set_active_session(user_id: &str, is_panic: bool) -> String {
+    let token = uuid::Uuid::new_v4().to_string();
+    if let Ok(mut guard) = ACTIVE_SESSION.lock() {
+        *guard = Some(ActiveSession {
+            user_id: user_id.trim().to_string(),
+            token: Zeroizing::new(token.clone()),
+            is_panic,
+        });
+    }
+    token
+}
+
+fn validate_real_session(user_id: &str, session_token: &str) -> Result<(), String> {
+    let guard = ACTIVE_SESSION
+        .lock()
+        .map_err(|_| "Session lock poisoned".to_string())?;
+    let Some(session) = guard.as_ref() else {
+        return Err("Unauthorized session".to_string());
+    };
+    if session.is_panic || session.user_id != user_id.trim() || session.token.as_str() != session_token {
+        return Err("Unauthorized session".to_string());
+    }
+    Ok(())
+}
+
+fn is_active_panic_session() -> bool {
+    ACTIVE_SESSION
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|s| s.is_panic))
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn auth_begin_session(app: AppHandle, user_id: String) -> Result<String, String> {
+    let _guard = STORE_LOCK
+        .lock()
+        .map_err(|_| "Store lock poisoned".to_string())?;
+    let path = store_path(&app)?;
+    let dek = get_or_create_dek()?;
+    migrate_legacy_store_if_needed(&path, &dek);
+    cooldown_reset_at(&path, &dek, &user_id)?;
+    Ok(set_active_session(&user_id, false))
+}
+
+#[tauri::command]
+pub fn auth_end_session() -> Result<(), String> {
+    if let Ok(mut guard) = ACTIVE_SESSION.lock() {
+        *guard = None;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn panic_get_status(app: AppHandle, user_id: String) -> Result<PanicStatus, String> {
+    if is_active_panic_session() {
+        return Ok(PanicStatus {
+            configured: false,
+            updated_at: None,
+        });
+    }
     let _guard = STORE_LOCK
         .lock()
         .map_err(|_| "Store lock poisoned".to_string())?;
@@ -553,8 +620,10 @@ pub fn panic_set_password(
     app: AppHandle,
     user_id: String,
     panic_password: String,
+    session_token: String,
 ) -> Result<(), String> {
     let panic_password = Zeroizing::new(panic_password);
+    validate_real_session(&user_id, &session_token)?;
     let _guard = STORE_LOCK
         .lock()
         .map_err(|_| "Store lock poisoned".to_string())?;
@@ -577,11 +646,20 @@ pub fn panic_verify_password(
     let path = store_path(&app)?;
     let dek = get_or_create_dek()?;
     migrate_legacy_store_if_needed(&path, &dek);
-    verify_password_at(&path, &dek, &user_id, &candidate)
+    let matched = verify_password_at(&path, &dek, &user_id, &candidate)?;
+    if matched {
+        set_active_session(&user_id, true);
+    }
+    Ok(matched)
 }
 
 #[tauri::command]
-pub fn panic_disable(app: AppHandle, user_id: String) -> Result<(), String> {
+pub fn panic_disable(
+    app: AppHandle,
+    user_id: String,
+    session_token: String,
+) -> Result<(), String> {
+    validate_real_session(&user_id, &session_token)?;
     let _guard = STORE_LOCK
         .lock()
         .map_err(|_| "Store lock poisoned".to_string())?;
@@ -743,5 +821,22 @@ mod tests {
         assert_eq!(after_reset.remaining_seconds, 0);
 
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn test_session_guard_blocks_panic_and_wrong_token() {
+        let _ = auth_end_session();
+        assert!(validate_real_session("alice", "any").is_err());
+
+        let token = set_active_session("alice", false);
+        assert!(validate_real_session("alice", &token).is_ok());
+        assert!(validate_real_session("bob", &token).is_err());
+        assert!(validate_real_session("alice", "wrong-token").is_err());
+
+        let panic_tok = set_active_session("alice", true);
+        assert!(is_active_panic_session());
+        assert!(validate_real_session("alice", &panic_tok).is_err());
+
+        let _ = auth_end_session();
     }
 }
