@@ -32,4 +32,5 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 keyring = { version = "3", features = ["windows-native"] }
 zeroize = { version = "1.8", features = ["derive"] }
 base64 = "0.22"
+arboard = "3"
 

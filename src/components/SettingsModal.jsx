@@ -18,6 +18,7 @@ export default function SettingsModal({
   setIsFullscreen,
   currentUser,
   isPanicMode = false,
+  sessionToken = null,
   onVerifyMasterPassword,
   onReinitializeDecoyVault
 }) {
@@ -73,7 +74,7 @@ export default function SettingsModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           className="relative z-10 w-full max-w-4xl h-[600px] bg-[#0a0a0a] border border-white/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row transition-all duration-300"
-          dir="rtl"
+          dir={currentLang === 'ar' ? 'rtl' : 'ltr'}
           data-lenis-prevent
         >
           {/* Settings Sidebar */}
@@ -141,14 +142,15 @@ export default function SettingsModal({
                   transition={{ duration: 0.2 }}
                 >
                   {activeTab === 'general' && <GeneralSettings language={language} setLanguage={handleLanguageChange} t={t} autoLockMinutes={autoLockMinutes} setAutoLockMinutes={setAutoLockMinutes} isLoggedIn={isLoggedIn} />}
-                  {activeTab === 'audio' && <AudioSettings t={t} />}
-                  {activeTab === 'display' && <DisplaySettings t={t} isFullscreen={isFullscreen} setIsFullscreen={setIsFullscreen} />}
+                  {activeTab === 'audio' && <AudioSettings t={t} language={currentLang} />}
+                  {activeTab === 'display' && <DisplaySettings t={t} language={currentLang} isFullscreen={isFullscreen} setIsFullscreen={setIsFullscreen} />}
                   {activeTab === 'security' && (
                     <SecuritySettings
                       t={t}
-                      language={language}
+                      language={currentLang}
                       userId={currentUser ? currentUser.id : 'default'}
                       isPanicMode={isPanicMode}
+                      sessionToken={sessionToken}
                       onVerifyMasterPassword={onVerifyMasterPassword}
                       onReinitializeDecoyVault={onReinitializeDecoyVault}
                     />
@@ -169,7 +171,7 @@ function TabButton({ active, onClick, icon, label }) {
   return (
     <button 
       onClick={onClick}
-      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all w-full text-right ${active ? 'bg-[var(--color-emerald)]/20 text-[var(--color-neon)] border border-[var(--color-neon)]/30' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
+      className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all w-full text-start ${active ? 'bg-[var(--color-emerald)]/20 text-[var(--color-neon)] border border-[var(--color-neon)]/30' : 'text-gray-400 hover:text-white hover:bg-white/5'}`}
     >
       {icon}
       <span className="font-bold font-sans text-lg">{label}</span>
@@ -184,7 +186,7 @@ function GeneralSettings({ language, setLanguage, t, autoLockMinutes, setAutoLoc
       
       <div className="space-y-4">
         <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pr-4 text-right">
+          <div className="flex-1 pe-4 text-start">
             <h4 className="text-white font-bold text-lg">{t('lang_title')}</h4>
             <p className="text-sm text-gray-400 mt-1">{t('lang_desc')}</p>
           </div>
@@ -202,7 +204,7 @@ function GeneralSettings({ language, setLanguage, t, autoLockMinutes, setAutoLoc
 
         {isLoggedIn && (
           <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-            <div className="flex-1 pr-4 text-right">
+            <div className="flex-1 pe-4 text-start">
               <h4 className="text-white font-bold text-lg">{t('autolock_title')}</h4>
               <p className="text-sm text-gray-400 mt-1">{t('autolock_desc')}</p>
             </div>
@@ -289,13 +291,20 @@ function SecuritySettings({
   language,
   userId,
   isPanicMode,
+  sessionToken,
   onVerifyMasterPassword,
   onReinitializeDecoyVault,
 }) {
   const handleExportBackup = async () => {
     try {
-      const storedUsers = localStorage.getItem('vault_users');
-      const users = storedUsers ? JSON.parse(storedUsers) : [];
+      let users = [];
+      try {
+        const storedUsers = localStorage.getItem('vault_users');
+        users = storedUsers ? JSON.parse(storedUsers) : [];
+        if (!Array.isArray(users)) users = [];
+      } catch {
+        users = [];
+      }
       const vaults = {};
 
       if (isPanicMode) {
@@ -359,6 +368,7 @@ function SecuritySettings({
       <PanicPasswordManager
         userId={userId}
         isPanicMode={isPanicMode}
+        sessionToken={sessionToken}
         onVerifyMasterPassword={onVerifyMasterPassword}
         onReinitializeDecoyVault={onReinitializeDecoyVault}
         t={t}
@@ -368,7 +378,7 @@ function SecuritySettings({
   );
 }
 
-function AudioSettings({ t }) {
+function AudioSettings({ t, language }) {
   const [musicVal, setMusicVal] = useState(() => Math.round(getMusicVolume() * 100));
   const [sfxVal, setSfxVal] = useState(() => Math.round(getSfxVolume() * 100));
   const [musicOn, setMusicOn] = useState(isMusicEnabled);
@@ -393,13 +403,13 @@ function AudioSettings({ t }) {
   };
 
   return (
-    <div className="space-y-8 mt-4" dir="rtl">
+    <div className="space-y-8 mt-4" dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <h3 className="text-3xl font-bold text-white border-b border-white/10 pb-4">{t('audio_title')}</h3>
       
       <div className="space-y-6">
         {/* Play Music Toggle */}
         <div className="flex justify-between items-center bg-white/5 p-5 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
+          <div className="flex-1 pe-4 text-start">
             <h4 className="text-white font-bold text-lg">{t('enable_music')}</h4>
             <p className="text-sm text-gray-400 mt-1">{t('enable_music_desc')}</p>
           </div>
@@ -436,12 +446,9 @@ function AudioSettings({ t }) {
   );
 }
 
-function DisplaySettings({ t, isFullscreen, setIsFullscreen }) {
+function DisplaySettings({ t, language, isFullscreen, setIsFullscreen }) {
   const [zoom, setZoom] = useState(() => parseInt(localStorage.getItem('vault_app_zoom') ?? '100'));
   const [reduceMotion, setReduceMotion] = useState(() => localStorage.getItem('vault_app_reduce_motion') === 'true');
-  const [minimizeTray, setMinimizeTray] = useState(() => localStorage.getItem('vault_app_minimize_tray') === 'true');
-  const [startBoot, setStartBoot] = useState(() => localStorage.getItem('vault_app_start_boot') === 'true');
-  const [notifications, setNotifications] = useState(() => localStorage.getItem('vault_app_notifications') !== 'false');
 
   const handleZoomChange = (val) => {
     const numVal = parseInt(val);
@@ -461,36 +468,18 @@ function DisplaySettings({ t, isFullscreen, setIsFullscreen }) {
     }
   };
 
-  const toggleMinimizeTray = () => {
-    const next = !minimizeTray;
-    setMinimizeTray(next);
-    localStorage.setItem('vault_app_minimize_tray', next.toString());
-  };
-
-  const toggleStartBoot = () => {
-    const next = !startBoot;
-    setStartBoot(next);
-    localStorage.setItem('vault_app_start_boot', next.toString());
-  };
-
-  const toggleNotifications = () => {
-    const next = !notifications;
-    setNotifications(next);
-    localStorage.setItem('vault_app_notifications', next.toString());
-  };
-
   const toggleFullscreen = () => {
     setIsFullscreen(!isFullscreen);
   };
 
   return (
-    <div className="space-y-6 mt-4" dir="rtl">
+    <div className="space-y-6 mt-4" dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <h3 className="text-3xl font-bold text-white border-b border-white/10 pb-4">{t('display_title')}</h3>
       
       <div className="space-y-4">
         {/* Zoom Level */}
         <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
+          <div className="flex-1 pe-4 text-start">
             <h4 className="text-white font-bold text-lg">{t('zoom_title')}</h4>
             <p className="text-sm text-gray-400 mt-1">{t('zoom_desc')}</p>
           </div>
@@ -514,7 +503,7 @@ function DisplaySettings({ t, isFullscreen, setIsFullscreen }) {
 
         {/* Window Mode (Fullscreen vs Windowed) */}
         <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
+          <div className="flex-1 pe-4 text-start">
             <h4 className="text-white font-bold text-lg">{t('window_mode_title')}</h4>
             <p className="text-sm text-gray-400 mt-1">{t('window_mode_desc')}</p>
           </div>
@@ -531,7 +520,7 @@ function DisplaySettings({ t, isFullscreen, setIsFullscreen }) {
 
         {/* Reduce Motion */}
         <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
+          <div className="flex-1 pe-4 text-start">
             <h4 className="text-white font-bold text-lg">{t('motion_title')}</h4>
             <p className="text-sm text-gray-400 mt-1">{t('motion_desc')}</p>
           </div>
@@ -542,57 +531,6 @@ function DisplaySettings({ t, isFullscreen, setIsFullscreen }) {
               className={`w-14 h-8 flex items-center rounded-full p-1 cursor-pointer transition-all duration-300 ${reduceMotion ? 'bg-[var(--color-neon)]' : 'bg-white/10'}`}
             >
               <div className={`bg-black w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 ${reduceMotion ? 'translate-x-6' : 'translate-x-0'}`}></div>
-            </button>
-          </div>
-        </div>
-
-        {/* Minimize to Tray */}
-        <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
-            <h4 className="text-white font-bold text-lg">{t('tray_title')}</h4>
-            <p className="text-sm text-gray-400 mt-1">{t('tray_desc')}</p>
-          </div>
-          <div>
-            <button 
-              onClick={toggleMinimizeTray}
-              style={{ direction: 'ltr' }}
-              className={`w-14 h-8 flex items-center rounded-full p-1 cursor-pointer transition-all duration-300 ${minimizeTray ? 'bg-[var(--color-neon)]' : 'bg-white/10'}`}
-            >
-              <div className={`bg-black w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 ${minimizeTray ? 'translate-x-6' : 'translate-x-0'}`}></div>
-            </button>
-          </div>
-        </div>
-
-        {/* Start on Startup */}
-        <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
-            <h4 className="text-white font-bold text-lg">{t('startup_title')}</h4>
-            <p className="text-sm text-gray-400 mt-1">{t('startup_desc')}</p>
-          </div>
-          <div>
-            <button 
-              onClick={toggleStartBoot}
-              style={{ direction: 'ltr' }}
-              className={`w-14 h-8 flex items-center rounded-full p-1 cursor-pointer transition-all duration-300 ${startBoot ? 'bg-[var(--color-neon)]' : 'bg-white/10'}`}
-            >
-              <div className={`bg-black w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 ${startBoot ? 'translate-x-6' : 'translate-x-0'}`}></div>
-            </button>
-          </div>
-        </div>
-
-        {/* System Notifications */}
-        <div className="flex justify-between items-center bg-white/5 p-4 rounded-2xl border border-white/5">
-          <div className="flex-1 pl-4 text-right">
-            <h4 className="text-white font-bold text-lg">{t('notify_title')}</h4>
-            <p className="text-sm text-gray-400 mt-1">{t('notify_desc')}</p>
-          </div>
-          <div>
-            <button 
-              onClick={toggleNotifications}
-              style={{ direction: 'ltr' }}
-              className={`w-14 h-8 flex items-center rounded-full p-1 cursor-pointer transition-all duration-300 ${notifications ? 'bg-[var(--color-neon)]' : 'bg-white/10'}`}
-            >
-              <div className={`bg-black w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 ${notifications ? 'translate-x-6' : 'translate-x-0'}`}></div>
             </button>
           </div>
         </div>

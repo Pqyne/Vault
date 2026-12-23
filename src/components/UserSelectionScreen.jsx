@@ -43,26 +43,32 @@ export default function UserSelectionScreen({ onSelectUser, onBack, onVerifyPass
   const [isCropping, setIsCropping] = useState(false);
 
   useEffect(() => {
-    const storedUsers = localStorage.getItem('vault_users');
-    if (storedUsers) {
-      const parsed = JSON.parse(storedUsers);
-      let migrated = false;
-      const sanitized = parsed.map((u, idx) => {
-        if (typeof u.avatar === 'string' && u.avatar.includes('dicebear.com')) {
-          migrated = true;
-          return { ...u, avatar: predefinedAvatars[idx % predefinedAvatars.length] };
+    try {
+      const storedUsers = localStorage.getItem('vault_users');
+      if (storedUsers) {
+        const parsed = JSON.parse(storedUsers);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          let migrated = false;
+          const sanitized = parsed.map((u, idx) => {
+            if (typeof u.avatar === 'string' && u.avatar.includes('dicebear.com')) {
+              migrated = true;
+              return { ...u, avatar: predefinedAvatars[idx % predefinedAvatars.length] };
+            }
+            return u;
+          });
+          setUsers(sanitized);
+          if (migrated) {
+            localStorage.setItem('vault_users', JSON.stringify(sanitized));
+          }
+          return;
         }
-        return u;
-      });
-      setUsers(sanitized);
-      if (migrated) {
-        localStorage.setItem('vault_users', JSON.stringify(sanitized));
       }
-    } else {
-      const defaultUser = { id: 'default', name: 'Admin', avatar: predefinedAvatars[0], color: 'var(--color-neon)' };
-      setUsers([defaultUser]);
-      localStorage.setItem('vault_users', JSON.stringify([defaultUser]));
+    } catch {
+      // Fall through to default user
     }
+    const defaultUser = { id: 'default', name: 'Admin', avatar: predefinedAvatars[0], color: 'var(--color-neon)' };
+    setUsers([defaultUser]);
+    localStorage.setItem('vault_users', JSON.stringify([defaultUser]));
   }, []);
 
   const handleAddUser = (e) => {
